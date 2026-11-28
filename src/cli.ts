@@ -3,6 +3,7 @@
 import { dirname, join, relative } from 'node:path';
 import yargs, { type Argv, type ArgumentsCamelCase, type CommandModule } from 'yargs';
 import { hideBin } from 'yargs/helpers';
+import packageJson from '../package.json';
 import { checkAwsCredentials } from './aws';
 import { formatRootConfig, parseRootConfig } from './config';
 import { EnvManagerError, NotInitializedError } from './errors';
@@ -205,10 +206,20 @@ const generate: Command = {
 				type: 'string',
 				description:
 					'Render target values from this stored environment without selecting it or touching the root values',
+			})
+			.option('check', {
+				type: 'boolean',
+				default: false,
+				description: 'Write nothing; list each generated file that is stale or missing and exit 1 if any is',
 			}),
-	needs: argv => (argv.env ? { project: 'project', storage: 'required' } : project),
+	needs: argv => {
+		if (argv.env) return { project: 'project', storage: 'required' };
+		return argv.check ? { ...project, readOnly: true } : project;
+	},
 	run: async (argv, ctx) => {
-		if (!argv.env) return generateCommand(ctx, argv.path, { force: argv.force, target: argv.target });
+		if (!argv.env)
+			return generateCommand(ctx, argv.path, { force: argv.force, target: argv.target, check: argv.check });
+		if (argv.check) throw new EnvManagerError('--check cannot be combined with --env.');
 		if (argv.path) throw new EnvManagerError('--env cannot be combined with a reader path.');
 		await generateFromEnvironment(ctx, argv.env, { target: argv.target });
 	},
@@ -502,7 +513,7 @@ async function run() {
 			console.error(`\n${message}`);
 			process.exit(1);
 		})
-		.version(false)
+		.version(packageJson.version)
 		.epilog(HELP_FOOTER)
 		.help()
 		.alias('h', 'help')
