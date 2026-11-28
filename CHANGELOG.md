@@ -1,5 +1,11 @@
 # @stefan.inc/env-manager
 
+## 1.2.0
+
+### Minor Changes
+
+- b4e011f: Add `env-manager gen --check`, which compares what `generate` would write with the files on disk without writing anything. It lists each stale or missing file with a short summary (reader lines that would change, or the names of the values that differ, never the values) and exits 1, or exits 0 when everything matches. `env-manager --version` now prints the installed version.
+
 ## 1.1.0
 
 ### Minor Changes
