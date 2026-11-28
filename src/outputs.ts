@@ -4,6 +4,7 @@ import { schemaForTarget, targetPaths, type RootConfig } from './config';
 import { configError } from './errors';
 import { FORMATS, type OutputFormat } from './formats';
 import { readText, writeManagedFile } from './files';
+import { diffLines } from './line-diff';
 import {
 	formatHeader,
 	formatOwnership,
@@ -183,7 +184,27 @@ export function assertTarget(project: Project, target: string | undefined): void
 
 type MaterializeOptions = { target?: string; remote?: OutputVersions };
 
-export async function materialize(project: Project, options: MaterializeOptions = {}): Promise<OutputVersions> {
+interface RenderedOutput {
+	output: PlannedOutput;
+	key: string;
+	existing: string | null;
+	// What `generate` writes, with the version the record assigns.
+	content: string;
+	// The render under the version the file already carries, so a summary leaves the header out.
+	expected: string;
+	current: boolean;
+}
+
+interface RenderPlan {
+	rendered: RenderedOutput[];
+	record: OutputVersions;
+	source: PlannedOutput;
+	sourceContent: string | null;
+	sourceValues: EnvValues;
+	environment: string;
+}
+
+async function renderPlan(project: Project, options: MaterializeOptions): Promise<RenderPlan> {
 	assertTarget(project, options.target);
 	const values = await readValues(project.root, project.values);
 	const { environment } = await readSelection(project.root, project.values);
@@ -202,6 +223,7 @@ export async function materialize(project: Project, options: MaterializeOptions 
 		const key = relative(project.root, output.path);
 		if (local[key]) record[key] = local[key];
 	}
+	const rendered: RenderedOutput[] = [];
 	for (const output of project.outputs) {
 		if (options.target && output.target && output.target !== options.target) continue;
 		const key = relative(project.root, output.path);
@@ -209,29 +231,71 @@ export async function materialize(project: Project, options: MaterializeOptions 
 		const existing = output.source ? sourceContent : await readText(output.path);
 		const fileVersion = existing === null ? null : readMetadata(existing).version;
 		const hash = hashContent(renderOutput(project, output, selected, environment, null));
+		const expected = renderOutput(project, output, selected, environment, fileVersion);
 		// A file that already holds its render keeps the version it carries: the file is what git
 		// shares, while the record beside it is per checkout and goes stale on every pull.
 		const current =
-			!output.source &&
-			existing !== null &&
-			fileVersion !== null &&
-			matchesRender(output, existing, renderOutput(project, output, selected, environment, fileVersion));
+			!output.source && existing !== null && fileVersion !== null && matchesRender(output, existing, expected);
 		const entry = current ? { version: fileVersion, hash } : resolveVersion(key, hash, candidates, fileVersion);
 		record[key] = entry;
-		if (output.source || current) continue;
-		if (await writeManagedFile(output.path, renderOutput(project, output, selected, environment, entry.version))) {
-			console.log(`Generated ${key}`);
-		}
+		if (output.source) continue;
+		const content = current ? expected : renderOutput(project, output, selected, environment, entry.version);
+		rendered.push({ output, key, existing, content, expected: fileVersion === null ? content : expected, current });
+	}
+	return { rendered, record, source, sourceContent, sourceValues: values, environment };
+}
+
+export async function materialize(project: Project, options: MaterializeOptions = {}): Promise<OutputVersions> {
+	const { rendered, record, source, sourceContent, sourceValues, environment } = await renderPlan(project, options);
+	for (const { output, key, content, current } of rendered) {
+		if (current) continue;
+		if (await writeManagedFile(output.path, content)) console.log(`Generated ${key}`);
 		if (output.kind === 'reader' && READERS[output.format].executable) await chmod(output.path, 0o755);
 	}
 	const sourceKey = relative(project.root, source.path);
-	const base = sourceContent ?? renderOutput(project, source, selectValues(source.schema, values), environment, null);
+	const base =
+		sourceContent ?? renderOutput(project, source, selectValues(source.schema, sourceValues), environment, null);
 	const written = await writeManagedFile(
 		source.path,
 		upsertSourceMetadata(base, commentPrefix(source), project.name, record[sourceKey].version, record),
 	);
 	if (written && sourceContent === null) console.log(`Generated ${sourceKey}`);
 	return record;
+}
+
+export interface OutputCheck {
+	key: string;
+	kind: PlannedOutput['kind'];
+	status: 'current' | 'stale' | 'missing';
+	// For a stale file: added and removed lines for a reader, and for a values file only the names
+	// of the variables that differ, because values are secrets.
+	changes: string[];
+}
+
+function valuesChanges(output: PlannedOutput, existing: string, expected: string): string[] {
+	const before = FORMATS[output.format].parse(existing);
+	const after = FORMATS[output.format].parse(expected);
+	const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(n => before[n] !== after[n]);
+	const changes: string[] = [];
+	if (names.length) changes.push(`values differ: ${names.join(', ')}`);
+	const metadata = diffLines(metadataLines(existing).join('\n'), metadataLines(expected).join('\n'));
+	changes.push(...metadata.removed.map(line => `- ${line}`), ...metadata.added.map(line => `+ ${line}`));
+	return changes;
+}
+
+// Compares what `generate` would write with what is on disk, without writing anything. The root
+// values file is left out: `generate` only refreshes its per-checkout output record.
+export async function checkOutputs(project: Project, options: { target?: string } = {}): Promise<OutputCheck[]> {
+	const { rendered } = await renderPlan(project, options);
+	return rendered.map(({ output, key, existing, expected, current }) => {
+		if (current) return { key, kind: output.kind, status: 'current', changes: [] };
+		if (existing === null) return { key, kind: output.kind, status: 'missing', changes: [] };
+		if (output.kind === 'values')
+			return { key, kind: output.kind, status: 'stale', changes: valuesChanges(output, existing, expected) };
+		const diff = diffLines(existing, expected, READERS[output.format].lineKey);
+		const changes = [...diff.removed.map(line => `- ${line.trim()}`), ...diff.added.map(line => `+ ${line.trim()}`)];
+		return { key, kind: output.kind, status: 'stale', changes };
+	});
 }
 
 // The next plain `generate` replaces these children because their env metadata no longer

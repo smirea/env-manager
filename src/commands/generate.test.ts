@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 
 import os from 'node:os';
 import path from 'node:path';
 import { secrets, withTempDir as withEmptyDir } from '../test-setup';
+import { checkOutputs } from '../outputs';
+import { loadProject } from '../project';
 import { generateCommand, generateFromEnvironment } from './generate';
 
 function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
@@ -553,6 +555,40 @@ export default env;
 				await writeFile(overridePath, 'FOO=x\n');
 				await expect(generateCommand(ctx, 'env.ts')).rejects.toThrow(`${overridePath}:1:`);
 			});
+		});
+	});
+
+	test('a check reports what generate would rewrite and writes nothing: a reformatted reader is current, and a values file names what changed without its values', async () => {
+		await withTempDir(async dir => {
+			const ctx = { project: 'test-project', cwd: dir };
+			const read = (file: string) => readFile(path.join(dir, file), 'utf8');
+			const check = async () =>
+				Object.fromEntries((await checkOutputs(await loadProject(ctx))).map(c => [c.key, [c.status, ...c.changes]]));
+			await writeFile(
+				path.join(dir, '.env'),
+				'# env-manager: test-project\n# env-manager target: web format=ts generate=src/env.ts\n\n# env-manager targets: web\nTOKEN=secret-1 # {string}\n',
+			);
+			expect(await check()).toEqual({ 'web/.env.local': ['missing'], 'web/src/env.ts': ['missing'] });
+			expect(await Bun.file(path.join(dir, 'web/src/env.ts')).exists()).toBe(false);
+
+			await generateCommand(ctx);
+			const reader = await read('web/src/env.ts');
+			await writeFile(path.join(dir, 'web/src/env.ts'), reader.replaceAll("'", '"').replaceAll('  ', '\t'));
+			expect(await check()).toEqual({ 'web/.env.local': ['current'], 'web/src/env.ts': ['current'] });
+
+			await writeFile(path.join(dir, '.env.local'), (await read('.env.local')).replace('secret-1', 'secret-2'));
+			await writeFile(path.join(dir, '.env'), `${await read('.env')}PORT=3000 # {int}\n`);
+			const before = await read('web/.env.local');
+			const stale = await check();
+			expect(stale).toEqual({
+				'web/.env.local': ['stale', 'values differ: TOKEN, PORT'],
+				'web/src/env.ts': ['stale', '+ PORT: z.coerce.number().int(),'],
+			});
+			expect(JSON.stringify(stale)).not.toContain('secret-2');
+			expect(await read('web/.env.local')).toBe(before);
+
+			await generateCommand(ctx);
+			expect(Object.values(await check()).every(([status]) => status === 'current')).toBe(true);
 		});
 	});
 });

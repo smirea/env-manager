@@ -16,7 +16,7 @@ env-manager is published to npm as `@stefan.inc/env-manager`. It ships its TypeS
 
 # Consumers
 
-env-manager is a global tool, never a project dependency, and no project's CI installs or runs it. Projects commit what `generate` writes (the readers, and `Config/check-env.sh` for an Xcode target), and CI gets its values from the tracked `.env`, the workflow's `env:` and repository secrets; the README's "CI and deploys" section is the reference. So a release reaches a project only when someone regenerates there with the new version: after a change to what a reader or check script contains, run `env-manager gen --local` in each project under `~/code` that has an env-manager `.env` and commit the result. `~/code/stefan-utils/scripts/setup-new-app` scaffolds new apps to this practice, and `~/code/ai-files/GLOBAL_AGENTS.md` states it for agents; keep both in step with a change here.
+env-manager is a global tool, never a project dependency, and no project's CI installs or runs it. Projects commit what `generate` writes (the readers, and `Config/check-env.sh` for an Xcode target), and CI gets its values from the tracked `.env`, the workflow's `env:` and repository secrets; the README's "CI and deploys" section is the reference. So a release reaches a project only when someone regenerates there with the new version: after a change to what a reader or check script contains, run `env-manager gen --check` in each project under `~/code` that has an env-manager `.env`, and where it reports stale files run `env-manager gen --local` and commit the result. `~/code/stefan-utils/scripts/setup-new-app` scaffolds new apps to this practice, and `~/code/ai-files/GLOBAL_AGENTS.md` states it for agents; keep both in step with a change here.
 
 # Checks
 

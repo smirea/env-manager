@@ -75,6 +75,7 @@ env-manager generate
 | `down [--env <name>]`                                            | Download `.env` and configured values for the current (or given) environment from AWS  |
 | `rm [project]`                                                   | Delete the project secret from AWS without touching local files                        |
 | `generate [path]` (`gen`)                                        | Generate local values files and TypeScript readers; all targets by default             |
+| `generate --check`                                               | Write nothing; list each stale or missing generated file and exit 1 if any is          |
 | `ts [path]`                                                      | Deprecated alias for `generate`; still accepts the same options                        |
 | `list` (`ls`)                                                    | List all projects in `env-manager/*` namespace and global keys                         |
 | `print [project]`                                                | Print all stored environments for a project                                            |
@@ -132,6 +133,7 @@ The persistent `# env-manager local:true` setting also disables all Git updates.
 | `--local` / `--no-local`      | Override project local mode for this invocation                                               |
 | `--target <name>`             | Generate only one declared target (`generate` and aliases)                                    |
 | `--env <name>`                | Render target values from a stored environment without selecting it (`generate` only)         |
+| `--check`                     | Compare what `generate` would write with the files on disk, writing nothing (`generate` only) |
 | `--strict`                    | Require type annotations in legacy files too (`check`)                                        |
 | `-f, --force`                 | Replace the stored TypeScript output path (`generate` only, including aliases)                |
 | `-y, --yes`                   | Accept defaults for prompts (non-interactive)                                                 |
@@ -145,6 +147,7 @@ The persistent `# env-manager local:true` setting also disables all Git updates.
 | `--credit <usd>`              | OpenRouter key credit limit in USD/month (`new-key OPENROUTER_API_KEY` only; default: `10`)   |
 | `--unlimited`                 | Create OpenRouter key without a credit limit (`new-key OPENROUTER_API_KEY` only)              |
 | `--expiration <utc-iso>`      | OpenRouter key expiration (UTC ISO-8601, `new-key OPENROUTER_API_KEY` only)                   |
+| `--version`                   | Print the installed version                                                                   |
 | `-h, --help`                  | Show help message                                                                             |
 
 ### Local mode
@@ -493,6 +496,21 @@ unset, or reserved by GitHub (`GITHUB_*`). Without `--only`, unset and reserved
 variables are skipped and listed. A `file` variable sends the stored file's
 contents. Values go to `gh` on stdin and are never printed. `--repo owner/name`
 picks the repository; the default is the one `gh` resolves for the directory.
+
+### After upgrading env-manager
+
+A new version can render readers and check scripts differently, and a project
+only picks that up when someone regenerates in it. `env-manager gen --check`
+renders everything `generate` would write and compares it with the files on
+disk without writing. It lists each stale or missing file, with the reader
+lines that would change, or for a values file only the names of the variables
+that differ, and exits 1. It exits 0 when everything matches. A reader that a
+formatter rewrote still counts as current. The root values file is not
+compared: `generate` only refreshes its per-checkout output record.
+
+```bash
+env-manager gen --check || env-manager gen --local
+```
 
 ## Global Defaults
 

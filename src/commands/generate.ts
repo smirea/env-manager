@@ -2,7 +2,7 @@ import { relativeOutput, upsertSetting } from '../config';
 import { configError } from '../errors';
 import { writeManagedFile } from '../files';
 import { validateEnvironmentName } from '../metadata';
-import { assertTarget, materialize, renderEnvironment } from '../outputs';
+import { assertTarget, checkOutputs, materialize, renderEnvironment, type OutputCheck } from '../outputs';
 import { parseEnvValues } from '../parser';
 import { READERS } from '../readers';
 import { loadProject, type CommandContext } from '../project';
@@ -12,11 +12,12 @@ import { readSelection } from '../values';
 export async function generateCommand(
 	ctx: CommandContext,
 	outputPath?: string,
-	options: { force?: boolean; target?: string } = {},
+	options: { force?: boolean; target?: string; check?: boolean } = {},
 ): Promise<void> {
 	let project = await loadProject(ctx);
 	const { config, envPath } = project;
-	let content = project.content;
+	const original = project.content;
+	let content = original;
 	if (!config.targets.length) {
 		if (options.target) configError(envPath, 1, '--target requires target declarations.');
 		if (outputPath) relativeOutput(outputPath, envPath, 1);
@@ -42,6 +43,9 @@ export async function generateCommand(
 		content = lines.join('\n');
 	}
 	if (content !== project.content) project = await loadProject(ctx, content);
+	if (options.check) {
+		return reportCheck(await checkOutputs(project, { target: options.target }), content !== original);
+	}
 	const { environment, loadedFrom } = await readSelection(project.root, project.values);
 	if (loadedFrom && loadedFrom !== environment) {
 		console.warn(
@@ -50,6 +54,29 @@ export async function generateCommand(
 	}
 	await materialize(project, { target: options.target });
 	await writeManagedFile(envPath, content);
+}
+
+const SHOWN_CHANGES = 8;
+
+function reportCheck(checks: OutputCheck[], envChanged: boolean): void {
+	const outdated = checks.filter(c => c.status !== 'current');
+	if (!outdated.length && !envChanged) {
+		console.log(`All ${checks.length} generated files are up to date.`);
+		return;
+	}
+	const lines = [
+		`${outdated.length + (envChanged ? 1 : 0)} of ${checks.length + (envChanged ? 1 : 0)} files are out of date:`,
+	];
+	if (envChanged) lines.push('  stale    .env', '             + records the reader path');
+	for (const check of outdated) {
+		lines.push(`  ${check.status.padEnd(8)} ${check.key} (${check.kind})`);
+		const changes = check.status === 'stale' && !check.changes.length ? ['content differs'] : check.changes;
+		for (const change of changes.slice(0, SHOWN_CHANGES)) lines.push(`             ${change}`);
+		if (changes.length > SHOWN_CHANGES) lines.push(`             … ${changes.length - SHOWN_CHANGES} more`);
+	}
+	lines.push('Run env-manager generate to update them.');
+	console.error(lines.join('\n'));
+	process.exitCode = 1;
 }
 
 export async function generateFromEnvironment(
