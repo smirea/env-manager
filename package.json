@@ -1,6 +1,6 @@
 {
 	"name": "@stefan.inc/env-manager",
-	"version": "1.2.0",
+	"version": "1.3.0",
 	"description": "Keep environment schemas in one .env, generate local values and typed readers, and sync them with AWS Secrets Manager.",
 	"keywords": [
 		"aws",
