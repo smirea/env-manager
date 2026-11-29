@@ -70,7 +70,9 @@ export function planOutputs(root: string, config: RootConfig, values: ValuesConf
 	});
 	const reader = config.targets.length
 		? null
-		: (config.generate ?? (config.modern ? READERS[values.format].defaultPath : null));
+		: config.generate === 'none'
+			? null
+			: (config.generate ?? (config.modern ? READERS[values.format].defaultPath : null));
 	if (reader)
 		outputs.push({
 			path: join(root, reader),

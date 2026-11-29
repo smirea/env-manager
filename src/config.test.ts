@@ -24,6 +24,16 @@ describe('root config validation', () => {
 		expect(schemaForTarget(empty, 'ios')).toEqual([]);
 	});
 
+	test('generate: none and generate=none turn off the reader, so only values are written', () => {
+		expect(parseRootConfig('# env-manager format: ts\n# env-manager generate: none\nA= # {string}\n').generate).toBe(
+			'none',
+		);
+		const config = parseRootConfig(
+			'# env-manager target: server format=ts generate=none\n# env-manager targets: server\n',
+		);
+		expect(config.targets[0].generate).toBeUndefined();
+	});
+
 	test('targets: none declares variables that no target receives', () => {
 		const config = parseRootConfig(
 			'# env-manager target: server format=ts\n# env-manager targets: server\nPORT=1 # {int}\n# env-manager targets: none\nDEPLOY_TOKEN= # {optional string}\n',

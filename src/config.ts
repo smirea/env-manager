@@ -154,7 +154,8 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 				configError(file, line, `Target "${name}" needs ${OUTPUT_FORMATS.map(f => `format=${f}`).join(' or ')}.`);
 			const path = relativeOutput(options.get('path') ?? FORMATS[format].defaultPath, file, line);
 			const readerPath = options.get('generate') ?? READERS[format].defaultPath;
-			const generate = readerPath === null ? undefined : relativeOutput(readerPath, file, line);
+			const generate =
+				readerPath === null || readerPath === 'none' ? undefined : relativeOutput(readerPath, file, line);
 			targets.push({ name, format, path, generate, line });
 			metadata.set(
 				line,
@@ -201,7 +202,7 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 				configError(file, line, `storage must be ${STORAGE_KINDS.join(' or ')}.`);
 			if (key === 'format' && !isOutputFormat(value))
 				configError(file, line, `format must be ${OUTPUT_FORMATS.join(' or ')}.`);
-			if (key === 'path' || key === 'generate') relativeOutput(value, file, line);
+			if (key === 'path' || (key === 'generate' && value !== 'none')) relativeOutput(value, file, line);
 			settings.set(key, { field, value, line });
 			metadata.set(line, formatDirective('#', field, value));
 		}

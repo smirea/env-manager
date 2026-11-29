@@ -223,11 +223,11 @@ no child output receives them. Use it for deploy credentials such as
 
 Target fields:
 
-| Field                      | Meaning                                                                                                                                            |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `format=ts\|swift`         | Required output format                                                                                                                             |
-| `path=<relative-file>`     | Values file, default `.env.local` for TS or `Config/LocalSecrets.xcconfig` for Swift                                                               |
-| `generate=<relative-file>` | The committed file that validates the environment: a TypeScript reader, default `src/env.ts`, or for Swift a check script, written only when named |
+| Field                      | Meaning                                                                                                                                                                              |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `format=ts\|swift`         | Required output format                                                                                                                                                               |
+| `path=<relative-file>`     | Values file, default `.env.local` for TS or `Config/LocalSecrets.xcconfig` for Swift                                                                                                 |
+| `generate=<relative-file>` | The committed file that validates the environment: a TypeScript reader, default `src/env.ts`, or for Swift a check script, written only when named. `generate=none` writes no reader |
 
 Paths are relative to the target directory. For example:
 
@@ -394,6 +394,10 @@ format defaults:
 env-manager set format swift
 env-manager set path Config/LocalSecrets.xcconfig
 ```
+
+`# env-manager generate: none` writes the values file and no reader, for a
+project whose values only `run`, `values` and `sync` read, such as an iOS app
+whose `.env` holds just the App Store Connect key its upload workflow needs.
 
 Swift generation encodes `//` as `/$()/` so URLs survive xcconfig comment parsing;
 reading Swift values decodes that representation. This behavior is verified with

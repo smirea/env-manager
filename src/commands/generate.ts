@@ -22,7 +22,7 @@ export async function generateCommand(
 	if (!config.targets.length) {
 		if (options.target) configError(envPath, 1, '--target requires target declarations.');
 		if (outputPath) relativeOutput(outputPath, envPath, 1);
-		if (outputPath && config.generate && outputPath !== config.generate && !options.force)
+		if (outputPath && config.generate && config.generate !== 'none' && outputPath !== config.generate && !options.force)
 			configError(
 				envPath,
 				1,
@@ -34,7 +34,8 @@ export async function generateCommand(
 		// generates nothing, so a check that counted the reader as missing would never pass for
 		// projects that only keep values.
 		const adopt = !options.check || (fallback !== null && (await Bun.file(join(project.root, fallback)).exists()));
-		const reader = outputPath ?? config.generate ?? (adopt ? fallback : null);
+		const configured = config.generate === 'none' ? null : config.generate;
+		const reader = outputPath ?? (config.generate === 'none' ? null : (configured ?? (adopt ? fallback : null)));
 		if (!config.schema.length && (reader || !options.check))
 			configError(envPath, 1, 'No schema found in .env. Add schema comments like: # {string}');
 		if (reader) content = upsertSetting(content, config.modern || format !== 'ts' ? 'generate' : 'ts', reader);
