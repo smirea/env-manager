@@ -10,6 +10,7 @@ import {
 	upsertDirective,
 } from './metadata';
 import {
+	ENV_NAME_PATTERN,
 	formatSchemaComment,
 	parseEnvFile,
 	parseEnvLine,
@@ -28,9 +29,40 @@ export type Target = {
 	generate?: string;
 	line: number;
 };
+export const SYNC_HOSTS = ['github', 'cloudflare'] as const;
+export type SyncHost = (typeof SYNC_HOSTS)[number];
+// `only` names must hold a value when synced; `optional` ones, written with a trailing "?", are skipped when unset.
+export type SyncSelection = { only: string[]; optional: string[] };
+
+const SYNC_NAME = new RegExp(`^(${ENV_NAME_PATTERN.source})(\\?)?$`, 'i');
+
+function parseSyncSelection(value: string): SyncSelection | null {
+	const selection: SyncSelection = { only: [], optional: [] };
+	for (const part of value.split(',')) {
+		const match = part.trim().match(SYNC_NAME);
+		if (!match) return null;
+		(match[2] ? selection.optional : selection.only).push(match[1]);
+	}
+	return selection;
+}
+
+function formatSyncSelection(selection: SyncSelection): string {
+	return [...selection.only, ...selection.optional.map(name => `${name}?`)].join(',');
+}
+
+// Lenient on purpose: sync reads the stored schema, which a stricter parse of old projects could reject.
+export function readSyncSelection(content: string, host: SyncHost): SyncSelection | null {
+	for (const line of content.split('\n')) {
+		const directive = parseDirective(line);
+		if (directive?.field === `sync.${host}`) return parseSyncSelection(directive.value);
+	}
+	return null;
+}
+
 export type RootConfig = ParsedEnvFile & {
 	local?: boolean;
 	storage?: StorageKind;
+	sync: Partial<Record<SyncHost, SyncSelection>>;
 	format?: OutputFormat;
 	path?: string;
 	generate?: string;
@@ -86,6 +118,7 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 	const metadata = new Map<number, string>();
 	const selections: { names: string[]; line: number }[] = [];
 	const names = new Map<string, number>();
+	const sync = new Map<SyncHost, { selection: SyncSelection; line: number }>();
 	let projectSeen = false;
 
 	for (const [index, raw] of lines.entries()) {
@@ -142,6 +175,18 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 				line,
 				'The env directive belongs in .env.local, not the tracked .env. Run any other env-manager command to move it.',
 			);
+		} else if (field.startsWith('sync.')) {
+			const host = field.slice('sync.'.length) as SyncHost;
+			if (!SYNC_HOSTS.includes(host))
+				configError(file, line, `Unknown sync host "${host}". Use ${SYNC_HOSTS.map(h => `sync.${h}`).join(' or ')}.`);
+			if (sync.has(host)) configError(file, line, `Duplicate "${field}" selection.`);
+			const selection = parseSyncSelection(value);
+			if (!selection)
+				configError(file, line, `${field} takes variable names separated by commas; end an optional one with "?".`);
+			const listed = [...selection.only, ...selection.optional];
+			if (new Set(listed).size !== listed.length) configError(file, line, `Repeated variable in ${field}.`);
+			sync.set(host, { selection, line });
+			metadata.set(line, formatDirective('#', field, formatSyncSelection(selection)));
 		} else {
 			if (!isSettingField(field)) configError(file, line, `Unknown env-manager field "${field}".`);
 			const key = SETTINGS[field];
@@ -209,6 +254,11 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 		}
 	}
 	const parsed = parseEnvFile(content);
+	for (const [host, { selection, line }] of sync) {
+		for (const name of [...selection.only, ...selection.optional]) {
+			if (!names.has(name)) configError(file, line, `sync.${host} names ${name}, which .env does not declare.`);
+		}
+	}
 	if (strict || modern) {
 		for (const [name, line] of names) {
 			if (!parsed.schema.some(s => s.name === name)) {
@@ -229,6 +279,7 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 		...parsed,
 		local: settings.has('local') ? setting('local') === 'true' : undefined,
 		storage: setting('storage') as StorageKind | undefined,
+		sync: Object.fromEntries([...sync].map(([host, { selection }]) => [host, selection])),
 		format: format as OutputFormat | undefined,
 		path: setting('path'),
 		generate: setting('generate'),

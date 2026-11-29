@@ -1,7 +1,9 @@
 import { join } from 'node:path';
+import { readSyncSelection, type SyncHost, type SyncSelection } from '../config';
+import { readText } from '../files';
 import { callerEnv } from '../env-loader';
 import { EnvManagerError } from '../errors';
-import { validateEnvironmentName } from '../metadata';
+import { readMetadata, validateEnvironmentName } from '../metadata';
 import { parseEnvFile, parseEnvValues, schemaValue } from '../parser';
 import type { CommandContext } from '../project';
 import { requireEnvironment, requireProject } from '../store';
@@ -71,9 +73,21 @@ function plural(count: number, noun: string): string {
 	return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
-async function readStored(ctx: CommandContext, environment: string) {
+// Sync reads the stored schema, so a selection edited in .env and not yet uploaded would be ignored
+// without a word. Refusing names the fix.
+async function readStored(ctx: CommandContext, environment: string, host: SyncHost) {
 	validateEnvironmentName(environment);
 	const secret = await requireProject(ctx.project);
+	const declared = readSyncSelection(secret.schema, host);
+	const local = await readText(join(ctx.cwd, '.env'));
+	if (local !== null && readMetadata(local).project === ctx.project) {
+		const edited = readSyncSelection(local, host);
+		if (JSON.stringify(edited) !== JSON.stringify(declared)) {
+			throw new EnvManagerError(
+				`.env names a different sync.${host} selection than the stored schema. Run env-manager up first.`,
+			);
+		}
+	}
 	const payload = requireEnvironment(secret, ctx.project, environment);
 	const { schema } = parseEnvFile(secret.schema);
 	const values = parseEnvValues(payload.values);
@@ -82,19 +96,20 @@ async function readStored(ctx: CommandContext, environment: string) {
 		const value = entry.type === 'file' ? payload.files?.[entry.name] : schemaValue(entry, values);
 		if (value) stored.set(entry.name, value);
 	}
-	return { declared: schema.map(entry => entry.name), stored };
+	return { declared: schema.map(entry => entry.name), stored, selection: declared };
 }
 
 function sync(
 	ctx: CommandContext,
 	environment: string,
 	host: Host,
-	source: { declared: string[]; stored: Map<string, string> },
+	source: { declared: string[]; stored: Map<string, string>; selection: SyncSelection | null },
 	options: SyncOptions,
 ): void {
 	const { declared, stored } = source;
-	const only = names(options.only);
-	const optional = names(options.optional);
+	const flagged = options.only !== undefined || options.optional !== undefined;
+	const only = flagged ? names(options.only) : source.selection?.only;
+	const optional = flagged ? names(options.optional) : source.selection?.optional;
 	const origin = `${ctx.project}/${environment}`;
 
 	const problems: string[] = [];
@@ -122,7 +137,7 @@ function sync(
 		if (refused.length) console.log(`Skipped, refused by the host: ${refused.join(', ')}`);
 	} else {
 		throw new EnvManagerError(
-			`Name the variables to sync with --only (each must have a value) or --optional (synced when set).`,
+			`Name the secrets in .env, as "# env-manager sync.cloudflare: A,B,C?" ("?" marks one that may be unset), or pass --only and --optional.`,
 		);
 	}
 	if (!selected.length) throw new EnvManagerError(`${origin} holds no value to sync.`);
@@ -173,7 +188,7 @@ export async function syncGithubCommand(
 			for (const [name, value] of values) gh(['secret', 'set', name, '--repo', repo], value);
 		},
 	};
-	sync(ctx, environment, host, await readStored(ctx, environment), options);
+	sync(ctx, environment, host, await readStored(ctx, environment, 'github'), options);
 }
 
 const CLOUDFLARE_CREDENTIALS = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID'];
@@ -186,7 +201,7 @@ export async function syncCloudflareCommand(
 	environment: string,
 	options: SyncCloudflareOptions = {},
 ): Promise<void> {
-	const source = await readStored(ctx, environment);
+	const source = await readStored(ctx, environment, 'cloudflare');
 	const credentials = CLOUDFLARE_CREDENTIALS.every(name => source.stored.has(name))
 		? Object.fromEntries(CLOUDFLARE_CREDENTIALS.map(name => [name, source.stored.get(name)!]))
 		: undefined;

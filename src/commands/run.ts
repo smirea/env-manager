@@ -46,23 +46,23 @@ export function commandEnvironment(
 	return env;
 }
 
+async function resolveValues(ctx: CommandContext, environment: string | undefined) {
+	if (environment) {
+		validateEnvironmentName(environment);
+		const secret = await requireProject(ctx.project);
+		return {
+			schema: parseEnvFile(secret.schema).schema,
+			values: parseEnvValues(requireEnvironment(secret, ctx.project, environment).values),
+			origin: `${ctx.project}/${environment}`,
+		};
+	}
+	const project = await loadProject(ctx);
+	return { schema: project.config.schema, values: await readLocalValues(project), origin: project.values.path };
+}
+
 export async function runCommand(ctx: CommandContext, command: string[], options: RunOptions = {}): Promise<void> {
 	if (!command.length) throw new EnvManagerError('Usage: env-manager run [--env <environment>] -- <command>');
-	let schema: EnvVarSchema[];
-	let values: EnvValues;
-	let origin: string;
-	if (options.environment) {
-		validateEnvironmentName(options.environment);
-		const secret = await requireProject(ctx.project);
-		schema = parseEnvFile(secret.schema).schema;
-		values = parseEnvValues(requireEnvironment(secret, ctx.project, options.environment).values);
-		origin = `${ctx.project}/${options.environment}`;
-	} else {
-		const project = await loadProject(ctx);
-		schema = project.config.schema;
-		values = await readLocalValues(project);
-		origin = project.values.path;
-	}
+	const { schema, values, origin } = await resolveValues(ctx, options.environment);
 	const env = commandEnvironment(callerEnv(), schema, values, { only: options.only, prefix: options.prefix, origin });
 	let child;
 	try {
@@ -71,4 +71,14 @@ export async function runCommand(ctx: CommandContext, command: string[], options
 		throw new EnvManagerError(`Command not found: ${command[0]}`);
 	}
 	process.exitCode = await child.exited;
+}
+
+// The same values `run` would pass, for a script that picks its environment while it runs.
+export async function valuesCommand(
+	ctx: CommandContext,
+	options: { environment?: string; only?: string[] } = {},
+): Promise<void> {
+	const { schema, values, origin } = await resolveValues(ctx, options.environment);
+	const env = commandEnvironment({}, schema, values, { only: options.only, origin });
+	console.log(JSON.stringify(Object.fromEntries(Object.entries(env).filter(([, value]) => value !== '')), null, 2));
 }

@@ -92,3 +92,19 @@ URL = 'https://example.com' # {url}
 		);
 	});
 });
+
+const withSync = (directive: string) =>
+	`# env-manager: demo\n${directive}\n\nTOKEN= # {optional string}\nDSN= # {optional string}\n`;
+
+describe('sync selections', () => {
+	test('a sync selection lists declared variables, and a trailing "?" marks one that may be unset', () => {
+		expect(parseRootConfig(withSync('# env-manager sync.cloudflare: TOKEN, DSN?')).sync).toEqual({
+			cloudflare: { only: ['TOKEN'], optional: ['DSN'] },
+		});
+	});
+
+	test('a sync selection that names an undeclared variable or an unknown host is a config error, not a silently shorter push', () => {
+		expect(() => parseRootConfig(withSync('# env-manager sync.cloudflare: TOKEN,TOKNE'))).toThrow('TOKNE');
+		expect(() => parseRootConfig(withSync('# env-manager sync.vercel: TOKEN'))).toThrow('sync host');
+	});
+});

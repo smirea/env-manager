@@ -90,8 +90,9 @@ env-manager generate
 | `env list` (`env ls`)                                            | List environments for a project                                                           |
 | `env rm <env>`                                                   | Remove a stored environment                                                               |
 | `sync github <env> [--only A,B] [--repo owner/name] [--dry-run]` | Set the repository's GitHub Actions secrets from a stored environment                     |
-| `sync cloudflare <env> --only A,B [--optional C]`                | Set a Cloudflare Worker's secrets from a stored environment                               |
+| `sync cloudflare <env> [--only A,B] [--optional C]`              | Set a Cloudflare Worker's secrets from a stored environment                               |
 | `run [--env <env>] [--only A,B] -- <command>`                    | Run a command with the local values, or a stored environment's, in its environment        |
+| `values [--env <env>] [--only A,B]`                              | Print the same values as JSON, for a script that picks its environment while it runs      |
 | `global set`                                                     | Set a global default env var                                                              |
 | `global get [NAME]`                                              | Get a global default env var                                                              |
 | `global list` (`global ls`)                                      | List all global default env vars                                                          |
@@ -512,16 +513,27 @@ for the directory.
 ### Cloudflare Workers
 
 `sync cloudflare <env>` sets a Worker's secrets the same way, through
-`wrangler secret bulk`:
+`wrangler secret bulk`. A Worker has no default selection, because a stored
+environment also holds deploy credentials and build settings that must never
+become Worker bindings. Declare its secrets in `.env`:
 
 ```bash
-env-manager sync cloudflare prod --only OWNER_TOKEN,SENTRY_DSN --optional GITHUB_TOKEN --dry-run
-env-manager sync cloudflare prod --only OWNER_TOKEN,SENTRY_DSN --optional GITHUB_TOKEN
+# env-manager sync.cloudflare: OWNER_TOKEN,SENTRY_DSN,GITHUB_TOKEN?
+# env-manager sync.github: CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID
 ```
 
-A Worker has no default selection, because a stored environment also holds
-deploy credentials and build settings that must never become Worker bindings:
-name its secrets with `--only` and `--optional`. Wrangler resolves the Worker
+```bash
+env-manager up                                # sync reads the stored schema
+env-manager sync cloudflare prod --dry-run
+env-manager sync cloudflare prod
+```
+
+A name must be a declared variable. One that ends in `?` is synced when it has
+a value and skipped when it does not; every other name must have a value, or
+nothing is set. `sync.github` narrows `sync github` the same way.
+`--only` and `--optional` replace the declared selection for one run. Sync
+refuses to run while `.env` declares a different selection than the stored
+schema, because it would push the old one. Wrangler resolves the Worker
 from the config in the project root; `--cwd apps/server` points at a config
 elsewhere, and `--worker-env production` picks a wrangler environment. When the
 stored environment holds both `CLOUDFLARE_API_TOKEN` and
@@ -538,8 +550,8 @@ List the required ones under `secrets.required` in the wrangler config, so
 pushed. A host never reveals a value, so only names are compared.
 
 ```bash
-env-manager sync cloudflare prod --only OWNER_TOKEN,SENTRY_DSN --check
-env-manager sync github prod --only CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID --check
+env-manager sync cloudflare prod --check
+env-manager sync github prod --check
 ```
 
 ### Running a command with the values
@@ -573,6 +585,20 @@ env-manager run --env dev --prefix DEV_ -- env-manager run --env prod --prefix P
 
 The command never sees env-manager's own storage credentials, and its exit
 code is env-manager's.
+
+A script that picks its environment while it runs asks for the same values as
+JSON instead, and still parses nothing:
+
+```bash
+env-manager values --env prod --only PROD_API_URL,PROD_OWNER_TOKEN
+```
+
+```ts
+const values = JSON.parse(execFileSync('env-manager', ['values', '--env', 'prod'], { encoding: 'utf8' }));
+```
+
+`values` prints every variable that has a value, with schema defaults applied,
+and nothing that is unset.
 
 ### After upgrading env-manager
 

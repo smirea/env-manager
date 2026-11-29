@@ -182,6 +182,23 @@ describe('sync cloudflare', () => {
 		]);
 	});
 
+	test('without flags, sync pushes the selection the stored schema declares, where "?" marks a variable that may be unset', async () => {
+		const stored = secrets.get('env-manager/demo')!;
+		stored.schema = SCHEMA.replace('\n\n', '\n# env-manager sync.cloudflare: API_TOKEN,SENTRY_DSN?,API_URL?\n\n');
+		await syncCloudflareCommand(ctx, 'prod');
+		expect((await calls()).map(call => call[2])).toEqual([
+			JSON.stringify({ API_TOKEN: 'tok_live', API_URL: 'https://demo.example' }),
+		]);
+	});
+
+	test('sync refuses to push while .env declares a different selection than the stored schema', async () => {
+		await writeFile(path.join(dir, '.env'), SCHEMA.replace('\n\n', '\n# env-manager sync.cloudflare: API_TOKEN\n\n'));
+		await expect(syncCloudflareCommand({ project: 'demo', cwd: dir }, 'prod', { only: ['API_TOKEN'] })).rejects.toThrow(
+			'env-manager up',
+		);
+		expect(await calls()).toEqual([]);
+	});
+
 	test('a Worker has no default selection: without --only or --optional nothing is pushed', async () => {
 		await expect(syncCloudflareCommand(ctx, 'prod')).rejects.toThrow('--only');
 		expect(await calls()).toEqual([]);

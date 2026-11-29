@@ -32,7 +32,7 @@ import { listCommand } from './commands/list';
 import { listKeysCommand, newKeyCommand } from './commands/new-key';
 import { printCommand } from './commands/print';
 import { rmCommand } from './commands/rm';
-import { runCommand } from './commands/run';
+import { runCommand, valuesCommand } from './commands/run';
 import { setCommand } from './commands/set';
 import { syncCloudflareCommand, syncGithubCommand } from './commands/sync';
 import { upCommand } from './commands/up';
@@ -450,6 +450,24 @@ const commands: (Command | Group)[] = [
 				only: argv.only,
 				prefix: argv.prefix,
 			}),
+	},
+	{
+		command: 'values',
+		describe: 'Print the values `run` would pass, as JSON, for a script that picks its environment while it runs',
+		builder: y =>
+			y
+				.option('env', {
+					alias: 'e',
+					type: 'string',
+					description: 'Read this stored environment instead of the local values file',
+				})
+				.option('only', {
+					type: 'string',
+					array: true,
+					description: 'Print only these variables, each of which must have a value (comma-separated or repeated)',
+				}),
+		needs: argv => (argv.env ? { ...inspect, readOnly: true } : { ...project, readOnly: true }),
+		run: (argv, ctx) => valuesCommand(ctx, { environment: argv.env, only: argv.only }),
 	},
 	{
 		command: 'sync',
