@@ -139,6 +139,8 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 			const [name, ...fields] = value.split(/\s+/);
 			if (!/^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(name))
 				configError(file, line, `Invalid target directory "${name}".`);
+			if (name === 'none')
+				configError(file, line, 'A target cannot be named none, which targets: none uses to select no target.');
 			if (targets.some(t => t.name === name)) configError(file, line, `Duplicate target "${name}".`);
 			const options = new Map<string, string>();
 			for (const part of fields) {
@@ -163,12 +165,14 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 				),
 			);
 		} else if (field === 'targets') {
-			const selection = value.split(',').map(n => n.trim());
-			if (selection.some(n => !n)) configError(file, line, 'Empty target selection. Use targets: * or target names.');
+			const selection = value.trim() === 'none' ? [] : value.split(',').map(n => n.trim());
+			if (selection.some(n => !n))
+				configError(file, line, 'Empty target selection. Use targets: *, target names, or none.');
+			if (selection.includes('none')) configError(file, line, 'none must be the entire selection.');
 			if (new Set(selection).size !== selection.length) configError(file, line, 'Repeated target in selection.');
 			if (selection.includes('*') && selection.length !== 1) configError(file, line, '* must be the entire selection.');
 			selections.push({ names: selection, line });
-			metadata.set(line, formatDirective('#', 'targets', selection.join(',')));
+			metadata.set(line, formatDirective('#', 'targets', selection.length ? selection.join(',') : 'none'));
 		} else if (field === 'env') {
 			configError(
 				file,

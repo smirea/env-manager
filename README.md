@@ -87,6 +87,7 @@ env-manager generate
 | `info`                                                           | Print the project setup as JSON for scripts; exits 3 when there is no setup               |
 | `format`                                                         | Normalize spacing while preserving comments, values, variable order, and target scopes    |
 | `env set <env>`                                                  | Select an environment and download it, or seed a new one                                  |
+| `env create <env> [--from <env>] [--set NAME=VALUE]`             | Store a new environment from the current values without switching to it                   |
 | `env list` (`env ls`)                                            | List environments for a project                                                           |
 | `env rm <env>`                                                   | Remove a stored environment                                                               |
 | `sync github <env> [--only A,B] [--repo owner/name] [--dry-run]` | Set the repository's GitHub Actions secrets from a stored environment                     |
@@ -214,6 +215,11 @@ Selection headers replace the previous scope and apply until the next header.
 first selection are invalid. Every target must appear in at least one selection;
 an empty section counts. There are no nested configuration files or implicit
 broadcasts.
+
+`# env-manager targets: none` selects no target. Its variables live only in the
+root values file and storage, where `run`, `values` and `sync` read them, and
+no child output receives them. Use it for deploy credentials such as
+`CLOUDFLARE_API_TOKEN` that no app or script target should hold.
 
 Target fields:
 
@@ -445,6 +451,17 @@ current values, warns that they will seed the new environment, and the next
 `env-manager up` creates it from them. In local mode `env set` only moves the
 selector and warns, since it cannot download; `generate` then warns that it is
 labelling outputs with an environment whose values were not loaded.
+
+`env create <env>` stores a new environment without selecting it: the values
+come from the values file, or from a stored environment with `--from <env>`,
+and each `--set NAME=VALUE` overrides one declared variable. The result must
+pass the schema, the environment must not exist yet, and the values file and
+selection stay as they were. It is how a project gets its first `prod`:
+
+```bash
+env-manager up
+env-manager env create prod --set APP_ENV=production
+```
 
 `up` refuses to upload when the `values env` marker names a different
 environment than the selected one, so a local-mode switch never pushes one

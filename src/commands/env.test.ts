@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { secrets, withTempDir } from '../test-setup';
-import { envSetCommand } from './env';
+import { envCreateCommand, envSetCommand } from './env';
 import { upCommand } from './up';
 
 const SCHEMA =
@@ -44,6 +44,29 @@ describe('env set', () => {
 			await upCommand(ctx);
 			expect(secrets.get('env-manager/envs')?.environments?.prod?.values).toBe("APP_ENV='production'");
 			expect(await read('server/.env.local')).toContain("# env-manager env: prod\nAPP_ENV='production'");
+		});
+	});
+});
+
+describe('env create', () => {
+	test('env create stores a new environment from the current values with overrides, and leaves the checkout on its environment', async () => {
+		await withProject(async (ctx, read) => {
+			await upCommand(ctx);
+			const before = await read('.env.local');
+			await envCreateCommand(ctx, 'prod', { set: ['APP_ENV=production'] });
+			expect(secrets.get('env-manager/envs')?.environments?.prod?.values).toBe("APP_ENV='production'");
+			expect(secrets.get('env-manager/envs')?.environments?.dev).toBeDefined();
+			expect(await read('.env.local')).toBe(before);
+		});
+	});
+
+	test('env create refuses an environment that exists, and a value for a variable .env does not declare', async () => {
+		await withProject(async ctx => {
+			await upCommand(ctx);
+			await envCreateCommand(ctx, 'prod');
+			await expect(envCreateCommand(ctx, 'prod')).rejects.toThrow('already exists');
+			await expect(envCreateCommand(ctx, 'staging', { set: ['NOPE=1'] })).rejects.toThrow('NOPE is not declared');
+			expect(secrets.get('env-manager/envs')?.environments?.staging).toBeUndefined();
 		});
 	});
 });

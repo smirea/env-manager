@@ -23,7 +23,7 @@ import {
 } from './storage';
 import { captureCallerEnv, loadOwnEnv, resolveOwnPackageRoot } from './env-loader';
 import { downCommand } from './commands/down';
-import { envListCommand, envRmCommand, envSetCommand } from './commands/env';
+import { envCreateCommand, envListCommand, envRmCommand, envSetCommand } from './commands/env';
 import { generateCommand, generateFromEnvironment } from './commands/generate';
 import { globalGetCommand, globalListCommand, globalRmCommand, globalSetCommand } from './commands/global';
 import { infoCommand } from './commands/info';
@@ -406,6 +406,28 @@ const commands: (Command | Group)[] = [
 				needs: { project: 'project', storage: 'unless-local' },
 				run: (argv, ctx) =>
 					envSetCommand(ctx, requireArg(argv.environment, 'env set <environment>'), { local: argv.local }),
+			},
+			{
+				command: 'create <environment>',
+				describe: 'Store a new environment from the current values (or --from a stored one), without switching to it',
+				builder: y =>
+					y
+						.positional('environment', { type: 'string', description: 'Environment name, such as prod' })
+						.option('from', {
+							type: 'string',
+							description: 'Copy this stored environment instead of the values file',
+						})
+						.option('set', {
+							type: 'string',
+							array: true,
+							description: 'Override a value as NAME=VALUE (repeatable)',
+						}),
+				needs: { project: 'project', storage: 'required' },
+				run: (argv, ctx) =>
+					envCreateCommand(ctx, requireArg(argv.environment, 'env create <environment>'), {
+						from: argv.from,
+						set: argv.set,
+					}),
 			},
 			{
 				command: 'list',

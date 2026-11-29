@@ -24,6 +24,14 @@ describe('root config validation', () => {
 		expect(schemaForTarget(empty, 'ios')).toEqual([]);
 	});
 
+	test('targets: none declares variables that no target receives', () => {
+		const config = parseRootConfig(
+			'# env-manager target: server format=ts\n# env-manager targets: server\nPORT=1 # {int}\n# env-manager targets: none\nDEPLOY_TOKEN= # {optional string}\n',
+		);
+		expect(schemaForTarget(config, 'server').map(s => s.name)).toEqual(['PORT']);
+		expect(config.schema.map(s => s.name)).toEqual(['PORT', 'DEPLOY_TOKEN']);
+	});
+
 	test('local alone keeps untyped legacy variables valid, while output settings or --strict require types', () => {
 		const content = '# env-manager: demo | 2026-01-01T00:00:00Z\n# env-manager local:true\nUNTYPED=legacy\n';
 		expect(parseRootConfig(content).modern).toBe(false);
@@ -43,6 +51,8 @@ describe('root config validation', () => {
 			['# env-manager target: client format=ts\n# env-manager targets: clients', 'Unknown target'],
 			['# env-manager target: client format=ts\n# env-manager targets: client,client', 'Repeated target'],
 			['# env-manager target: client format=ts\n# env-manager targets:', 'Empty target selection'],
+			['# env-manager target: client format=ts\n# env-manager targets: client,none', 'none must be the entire'],
+			['# env-manager target: none format=ts\n# env-manager targets: none', 'cannot be named none'],
 			['# env-manager target: client format=ts', 'never selected'],
 			['# env-manager target: client format=ts\n# env-manager target: client format=ts', 'Duplicate target'],
 			['# env-manager target: client format=ts what=foo', 'Unknown or malformed target field'],
