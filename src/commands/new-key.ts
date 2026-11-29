@@ -5,6 +5,7 @@ import { writeManagedFile } from '../files';
 import { KEYS, type KeyOptions } from '../keys';
 import { loadProject, type CommandContext } from '../project';
 import { choose } from '../prompt';
+import { storageLabel } from '../storage';
 import { GLOBAL_LABEL, readGlobals, saveGlobalValue } from '../store';
 import { assertValid } from '../validator';
 import { readSelection, readValues, writeSourceValues } from '../values';
@@ -71,5 +72,5 @@ export async function newKeyCommand(
 		console.log(`Saved ${keyName} to ${GLOBAL_LABEL}`);
 	}
 	const { environment } = await readSelection(project.root, project.values);
-	console.log(`Added ${keyName} and synced ${ctx.project}/${environment} to AWS`);
+	console.log(`Added ${keyName} and synced ${ctx.project}/${environment} to ${storageLabel()}`);
 }

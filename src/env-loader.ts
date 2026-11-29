@@ -22,6 +22,18 @@ export function userConfigFile(): string {
 	return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'env-manager', '.env');
 }
 
+let caller: NodeJS.ProcessEnv | null = null;
+
+// loadOwnEnv puts env-manager's storage credentials into process.env. A command env-manager starts
+// for the user gets the environment env-manager itself was started with, not those credentials.
+export function callerEnv(): NodeJS.ProcessEnv {
+	return caller ?? process.env;
+}
+
+export function captureCallerEnv(): void {
+	caller = { ...process.env };
+}
+
 // env-manager's own .env is a schema with empty placeholders; loading those would
 // clobber credentials the shell already provides, so only non-empty values apply.
 // A global install from npm has no .env.local beside its source, so credentials for it

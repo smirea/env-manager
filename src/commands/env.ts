@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { DEFAULT_ENVIRONMENT, validateEnvironmentName } from '../metadata';
 import { loadProject, type CommandContext } from '../project';
 import { environmentNames, readProject, requireEnvironment, requireProject, writeProject } from '../store';
+import { storageLabel } from '../storage';
 import { readSelection, writeSelection } from '../values';
 import { pullEnvironment } from './down';
 
@@ -40,7 +41,7 @@ export async function envSetCommand(
 	await writeSelection(project.root, project.values, environment, environment);
 	console.log(`Set default environment to ${environment}`);
 	console.warn(
-		`Environment "${environment}" does not exist in AWS yet. The current values (from "${loadedFrom}") will seed it on the next "env-manager up".`,
+		`Environment "${environment}" does not exist in ${storageLabel()} yet. The current values (from "${loadedFrom}") will seed it on the next "env-manager up".`,
 	);
 }
 

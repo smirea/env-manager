@@ -1,5 +1,4 @@
 import { join } from 'node:path';
-import { checkAwsCredentials } from '../aws';
 import { schemaForTarget, targetPaths } from '../config';
 import { EnvManagerError, NotInitializedError } from '../errors';
 import type { OutputFormat } from '../formats';
@@ -7,6 +6,7 @@ import { readText } from '../files';
 import { OVERRIDE_FILE } from '../outputs';
 import { parseEnvValues } from '../parser';
 import { loadProject, type CommandContext } from '../project';
+import { checkStorageCredentials, selectedStorage, type StorageKind } from '../storage';
 import { canonicalSchema, environmentNames, readProject } from '../store';
 import { readSelection } from '../values';
 
@@ -15,6 +15,7 @@ export interface ProjectInfo {
 	root: string;
 	project: string;
 	local: boolean;
+	storage: StorageKind;
 	mode: 'targets' | 'single';
 	environment: { current: string; valuesLoadedFrom: string | null };
 	environments: string[] | null;
@@ -59,7 +60,7 @@ export async function collectInfo(ctx: CommandContext, options: { local: boolean
 		environmentsError = 'Local mode: stored environments are not read. Pass --no-local to read them.';
 	} else {
 		try {
-			await checkAwsCredentials();
+			await checkStorageCredentials();
 			const secret = await readProject(ctx.project);
 			environments = secret ? environmentNames(secret) : [];
 			// down replaces .env with the stored schema, so callers need to know when that would rewrite it.
@@ -79,6 +80,7 @@ export async function collectInfo(ctx: CommandContext, options: { local: boolean
 		root: project.root,
 		project: project.name,
 		local: options.local,
+		storage: selectedStorage(),
 		mode: config.targets.length ? 'targets' : 'single',
 		environment: { current: selection.environment, valuesLoadedFrom: selection.loadedFrom },
 		environments,

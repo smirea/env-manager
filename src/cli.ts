@@ -4,7 +4,6 @@ import { dirname, join, relative } from 'node:path';
 import yargs, { type Argv, type ArgumentsCamelCase, type CommandModule } from 'yargs';
 import { hideBin } from 'yargs/helpers';
 import packageJson from '../package.json';
-import { checkAwsCredentials } from './aws';
 import { formatRootConfig, parseRootConfig } from './config';
 import { EnvManagerError, NotInitializedError } from './errors';
 import { readText, withGitUpdates, writeManagedFile } from './files';
@@ -14,7 +13,15 @@ import { SCHEMA_TYPES } from './parser';
 import { loadProject, moveSelectionOutOfSchema, readEnvFile, type CommandContext } from './project';
 import { locateProject, resolveProjectName, type ProjectLocation } from './project-root';
 import { validateProjectName } from './store';
-import { loadOwnEnv, resolveOwnPackageRoot } from './env-loader';
+import {
+	checkStorageCredentials,
+	DEFAULT_STORAGE,
+	resolveStorage,
+	selectStorage,
+	STORAGE_KINDS,
+	type StorageKind,
+} from './storage';
+import { captureCallerEnv, loadOwnEnv, resolveOwnPackageRoot } from './env-loader';
 import { downCommand } from './commands/down';
 import { envListCommand, envRmCommand, envSetCommand } from './commands/env';
 import { generateCommand, generateFromEnvironment } from './commands/generate';
@@ -25,8 +32,9 @@ import { listCommand } from './commands/list';
 import { listKeysCommand, newKeyCommand } from './commands/new-key';
 import { printCommand } from './commands/print';
 import { rmCommand } from './commands/rm';
+import { runCommand } from './commands/run';
 import { setCommand } from './commands/set';
-import { syncGithubCommand } from './commands/sync';
+import { syncCloudflareCommand, syncGithubCommand } from './commands/sync';
 import { upCommand } from './commands/up';
 
 const HELP_FOOTER = `Supported schema formats:
@@ -44,7 +52,7 @@ interface Needs {
 	local?: boolean;
 }
 
-type Args = ArgumentsCamelCase<Record<string, any>> & { local: boolean };
+type Args = ArgumentsCamelCase<Record<string, any>> & { local: boolean; storage?: StorageKind };
 
 interface Command {
 	command: string;
@@ -155,10 +163,19 @@ function toModule(spec: Command, prefix: string): CommandModule<any, any> {
 				);
 			}
 			const ctx: CommandContext = { project: resolveProjectName(process.cwd(), argv.project), cwd: process.cwd() };
+			const ownConfig = config && (config.project ?? ctx.project) === ctx.project ? config : null;
 			if (needs.project !== 'none' && !needs.readOnly) {
 				validateProjectName(ctx.project, name, { reserved: needs.storage !== 'inspect' && needs.storage !== 'none' });
 			}
-			if (usesStorage) await checkAwsCredentials();
+			selectStorage(
+				resolveStorage({
+					command: name,
+					named: needs.project === 'named' || needs.project === 'none',
+					flag: argv.storage,
+					declared: ownConfig === null ? null : (ownConfig.storage ?? DEFAULT_STORAGE),
+				}),
+			);
+			if (usesStorage) await checkStorageCredentials();
 			const operation = async () => {
 				if (content !== null && !needs.readOnly) await moveSelectionOutOfSchema(ctx, content);
 				await spec.run({ ...argv, local }, ctx);
@@ -187,6 +204,38 @@ const project = { project: 'project', storage: 'none' } as const;
 const named = { project: 'named', storage: 'required' } as const;
 const inspect = { project: 'named', storage: 'inspect' } as const;
 const global = { project: 'none', storage: 'required' } as const;
+
+function syncOptions(y: Argv, fallback: string): Argv {
+	return y
+		.positional('environment', { type: 'string', description: 'Stored environment to read, such as prod' })
+		.option('only', {
+			type: 'string',
+			array: true,
+			description: `Sync these variables, each of which must have a value (comma-separated or repeated). ${fallback}`,
+		})
+		.option('optional', {
+			type: 'string',
+			array: true,
+			description: 'Also sync these variables when they have a value (comma-separated or repeated)',
+		})
+		.option('dry-run', {
+			type: 'boolean',
+			default: false,
+			description: 'Name the secrets that would be set without setting them',
+		})
+		.option('check', {
+			type: 'boolean',
+			default: false,
+			description: 'Set nothing; name each selected secret the host lacks and exit 1 if any is missing',
+		});
+}
+
+// yargs parses nothing after "--" and leaves it out of the positionals, so the command is read as typed.
+function commandAfterDashes(): string[] | null {
+	const args = hideBin(process.argv);
+	const dashes = args.indexOf('--');
+	return dashes === -1 ? null : args.slice(dashes + 1);
+}
 
 function requireArg(value: string | undefined, usage: string): string {
 	if (!value) throw new EnvManagerError(`Usage: env-manager ${usage}`);
@@ -261,13 +310,13 @@ const commands: (Command | Group)[] = [
 	},
 	{
 		command: 'up',
-		describe: 'Validate schema + current environment values, then upload to AWS',
+		describe: 'Validate schema + current environment values, then upload to storage',
 		needs: { project: 'project', storage: 'required' },
 		run: (_argv, ctx) => upCommand(ctx),
 	},
 	{
 		command: 'down',
-		describe: 'Download schema + current environment values from AWS and write configured files',
+		describe: 'Download schema + current environment values from storage and write configured files',
 		builder: y =>
 			y.option('env', {
 				type: 'string',
@@ -278,7 +327,7 @@ const commands: (Command | Group)[] = [
 	},
 	{
 		command: 'rm [project]',
-		describe: 'Delete the project secret from AWS Secrets Manager without touching local files',
+		describe: 'Delete the stored project without touching local files',
 		builder: y => y.positional('project', { type: 'string', description: 'Project name' }),
 		needs: named,
 		run: (_argv, ctx) => rmCommand(ctx),
@@ -296,7 +345,7 @@ const commands: (Command | Group)[] = [
 	},
 	{
 		command: 'init',
-		describe: 'Initialize .env from AWS if it exists, otherwise create a new template',
+		describe: 'Initialize .env from storage if the project exists there, otherwise create a new template',
 		builder: y =>
 			y
 				.option('yes', { alias: 'y', type: 'boolean', default: false, description: 'Accept defaults for prompts' })
@@ -314,7 +363,7 @@ const commands: (Command | Group)[] = [
 	{
 		command: 'list',
 		aliases: ['ls'],
-		describe: 'List all projects stored under the env-manager/<project> Secrets Manager namespace and global keys',
+		describe: 'List all stored projects and global keys',
 		needs: global,
 		run: () => listCommand(),
 	},
@@ -335,13 +384,16 @@ const commands: (Command | Group)[] = [
 			y
 				.positional('field', {
 					type: 'string',
-					description: 'Config field: local, format, path, generate (legacy values.format/values.path also work)',
+					description:
+						'Config field: local, storage, format, path, generate (legacy values.format/values.path also work)',
 				})
 				.positional('value', { type: 'string', description: 'Config value' }),
 		// Turning local mode on is itself a local-only change, so it is not committed.
 		needs: argv => ({ ...project, local: argv.field === 'local' && argv.value === 'true' ? true : undefined }),
 		run: (argv, ctx) =>
-			setCommand(ctx, requireArg(argv.field, 'set <field> <value>'), requireArg(argv.value, 'set <field> <value>')),
+			setCommand(ctx, requireArg(argv.field, 'set <field> <value>'), requireArg(argv.value, 'set <field> <value>'), {
+				local: argv.local,
+			}),
 	},
 	{
 		command: 'env',
@@ -364,12 +416,40 @@ const commands: (Command | Group)[] = [
 			},
 			{
 				command: 'rm <environment>',
-				describe: 'Remove an environment from AWS',
+				describe: 'Remove a stored environment',
 				builder: y => y.positional('environment', { type: 'string', description: 'Environment name' }),
 				needs: named,
 				run: (argv, ctx) => envRmCommand(ctx, requireArg(argv.environment, 'env rm <environment>')),
 			},
 		],
+	},
+	{
+		command: 'run [command..]',
+		describe: 'Run a command with the values in its environment: the local ones, or a stored environment with --env',
+		builder: y =>
+			y
+				.positional('command', { type: 'string', array: true, description: 'Command and arguments, after --' })
+				.option('env', {
+					alias: 'e',
+					type: 'string',
+					description: 'Read this stored environment instead of the local values file',
+				})
+				.option('only', {
+					type: 'string',
+					array: true,
+					description: 'Pass only these variables, each of which must have a value (comma-separated or repeated)',
+				})
+				.option('prefix', {
+					type: 'string',
+					description: 'Prepend this to every variable name, to hold two environments side by side',
+				}),
+		needs: argv => (argv.env ? { ...inspect, readOnly: true } : { ...project, readOnly: true }),
+		run: (argv, ctx) =>
+			runCommand(ctx, commandAfterDashes() ?? (argv.command ?? []).map(String), {
+				environment: argv.env,
+				only: argv.only,
+				prefix: argv.prefix,
+			}),
 	},
 	{
 		command: 'sync',
@@ -379,29 +459,42 @@ const commands: (Command | Group)[] = [
 				command: 'github <environment>',
 				describe: "Set the repository's GitHub Actions secrets from a stored environment, through the gh CLI",
 				builder: y =>
-					y
-						.positional('environment', { type: 'string', description: 'Stored environment to read, such as prod' })
-						.option('only', {
-							type: 'string',
-							array: true,
-							description:
-								'Sync only these variables (comma-separated or repeated). Default: every variable with a value',
-						})
-						.option('repo', {
-							type: 'string',
-							description: 'owner/name (default: the repository gh resolves for this directory)',
-						})
-						.option('dry-run', {
-							type: 'boolean',
-							default: false,
-							description: 'Name the secrets that would be set without setting them',
-						}),
+					syncOptions(y, 'Default: every variable with a value').option('repo', {
+						type: 'string',
+						description: 'owner/name (default: the repository gh resolves for this directory)',
+					}),
 				needs: inspect,
 				run: (argv, ctx) =>
 					syncGithubCommand(ctx, requireArg(argv.environment, 'sync github <environment>'), {
 						only: argv.only,
+						optional: argv.optional,
 						repo: argv.repo,
 						dryRun: argv.dryRun,
+						check: argv.check,
+					}),
+			},
+			{
+				command: 'cloudflare <environment>',
+				describe: "Set a Cloudflare Worker's secrets from a stored environment, through wrangler",
+				builder: y =>
+					syncOptions(y, 'A Worker takes no default: name its secrets')
+						.option('cwd', {
+							type: 'string',
+							description: 'Directory that holds the wrangler config, relative to the project root (default: the root)',
+						})
+						.option('worker-env', {
+							type: 'string',
+							description: 'Wrangler environment of the Worker, passed to wrangler as --env',
+						}),
+				needs: inspect,
+				run: (argv, ctx) =>
+					syncCloudflareCommand(ctx, requireArg(argv.environment, 'sync cloudflare <environment>'), {
+						only: argv.only,
+						optional: argv.optional,
+						cwd: argv.cwd,
+						workerEnv: argv.workerEnv,
+						dryRun: argv.dryRun,
+						check: argv.check,
 					}),
 			},
 		],
@@ -457,7 +550,7 @@ const commands: (Command | Group)[] = [
 	},
 	{
 		command: 'new-key [key]',
-		describe: 'Create or reuse a known API key, add it to the current environment, and sync to AWS',
+		describe: 'Create or reuse a known API key, add it to the current environment, and upload it',
 		builder: y =>
 			y
 				.positional('key', {
@@ -499,11 +592,19 @@ const commands: (Command | Group)[] = [
 ];
 
 async function run() {
+	captureCallerEnv();
 	loadOwnEnv(resolveOwnPackageRoot(import.meta.url));
 	await yargs(hideBin(process.argv))
 		.option('local', { type: 'boolean', description: 'Use local files only; --no-local overrides the .env setting' })
+		.option('storage', {
+			type: 'string',
+			choices: STORAGE_KINDS,
+			description: 'Where to look for a project that has no .env here (default: aws). A .env names its own storage',
+		})
 		.scriptName('env-manager')
-		.usage('$0 <command> [options]\n\nManage .env schema, local values, and AWS Secrets Manager sync.')
+		.usage(
+			'$0 <command> [options]\n\nManage .env schema, local values, and their sync with AWS Secrets Manager or Cloudflare R2.',
+		)
 		.command(commands.map(spec => ('commands' in spec ? toGroup(spec) : toModule(spec, ''))))
 		.demandCommand(1, 'Please specify a command')
 		.strict()

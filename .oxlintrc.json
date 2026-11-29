@@ -22,6 +22,7 @@
 				"src/env-loader.ts",
 				"src/env.ts",
 				"src/files.ts",
+				"src/r2.ts",
 				"src/commands/sync.ts",
 				"src/test-setup.ts",
 				"src/**/*.test.ts"

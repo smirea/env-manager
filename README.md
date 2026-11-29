@@ -1,7 +1,7 @@
 # env-manager
 
 Keep environment schemas in one `.env`, generate local values and typed access,
-and optionally sync with AWS Secrets Manager.
+and optionally sync with AWS Secrets Manager or Cloudflare R2.
 
 ## Installation
 
@@ -12,7 +12,7 @@ bun add -g @stefan.inc/env-manager
 ```
 
 It is a tool for your machine, not a project dependency: see [CI and deploys](#ci-and-deploys).
-Put its AWS credentials in `~/.config/env-manager/.env`: see [AWS Configuration](#aws-configuration).
+Put its storage credentials in `~/.config/env-manager/.env`: see [Storage](#storage).
 
 For local development, `bun install && bun link` in this repo.
 
@@ -69,32 +69,35 @@ env-manager generate
 
 ### Commands
 
-| Command                                                          | Description                                                                            |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `init`                                                           | Create `.env` from AWS or new template and copy matching global defaults               |
-| `up`                                                             | Upload `.env` schema and configured values for the current environment to AWS          |
-| `down [--env <name>]`                                            | Download `.env` and configured values for the current (or given) environment from AWS  |
-| `rm [project]`                                                   | Delete the project secret from AWS without touching local files                        |
-| `generate [path]` (`gen`)                                        | Generate local values files and TypeScript readers; all targets by default             |
-| `generate --check`                                               | Write nothing; list each stale or missing generated file and exit 1 if any is          |
-| `ts [path]`                                                      | Deprecated alias for `generate`; still accepts the same options                        |
-| `list` (`ls`)                                                    | List all projects in `env-manager/*` namespace and global keys                         |
-| `print [project]`                                                | Print all stored environments for a project                                            |
-| `print [project] -e <env>`                                       | Print one stored environment for a project                                             |
-| `set <field> <value>`                                            | Set `.env` config: `local`, `format`, `path`, or `generate`                            |
-| `check [--strict]`                                               | Validate root config and output paths without changing files                           |
-| `info`                                                           | Print the project setup as JSON for scripts; exits 3 when there is no setup            |
-| `format`                                                         | Normalize spacing while preserving comments, values, variable order, and target scopes |
-| `env set <env>`                                                  | Select an environment and download it, or seed a new one                               |
-| `env list` (`env ls`)                                            | List environments for a project                                                        |
-| `env rm <env>`                                                   | Remove an environment from AWS                                                         |
-| `sync github <env> [--only A,B] [--repo owner/name] [--dry-run]` | Set the repository's GitHub Actions secrets from a stored environment                  |
-| `global set`                                                     | Set a global default env var                                                           |
-| `global get [NAME]`                                              | Get a global default env var                                                           |
-| `global list` (`global ls`)                                      | List all global default env vars                                                       |
-| `global rm <NAME>`                                               | Remove a global default env var                                                        |
-| `new-key <KEY>`                                                  | Create and add API key (e.g., `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`)               |
-| `new-key --list`                                                 | List available keys                                                                    |
+| Command                                                          | Description                                                                               |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `init`                                                           | Create `.env` from storage or new template and copy matching global defaults              |
+| `up`                                                             | Upload `.env` schema and configured values for the current environment to storage         |
+| `down [--env <name>]`                                            | Download `.env` and configured values for the current (or given) environment from storage |
+| `rm [project]`                                                   | Delete the stored project without touching local files                                    |
+| `generate [path]` (`gen`)                                        | Generate local values files and TypeScript readers; all targets by default                |
+| `generate --check`                                               | Write nothing; list each stale or missing generated file and exit 1 if any is             |
+| `ts [path]`                                                      | Deprecated alias for `generate`; still accepts the same options                           |
+| `list` (`ls`)                                                    | List all stored projects and global keys                                                  |
+| `print [project]`                                                | Print all stored environments for a project                                               |
+| `print [project] -e <env>`                                       | Print one stored environment for a project                                                |
+| `set <field> <value>`                                            | Set `.env` config: `local`, `storage`, `format`, `path`, or `generate`                    |
+| `set storage <aws\|r2>`                                          | Move the stored project to the other storage and record it in `.env`                      |
+| `check [--strict]`                                               | Validate root config and output paths without changing files                              |
+| `info`                                                           | Print the project setup as JSON for scripts; exits 3 when there is no setup               |
+| `format`                                                         | Normalize spacing while preserving comments, values, variable order, and target scopes    |
+| `env set <env>`                                                  | Select an environment and download it, or seed a new one                                  |
+| `env list` (`env ls`)                                            | List environments for a project                                                           |
+| `env rm <env>`                                                   | Remove a stored environment                                                               |
+| `sync github <env> [--only A,B] [--repo owner/name] [--dry-run]` | Set the repository's GitHub Actions secrets from a stored environment                     |
+| `sync cloudflare <env> --only A,B [--optional C]`                | Set a Cloudflare Worker's secrets from a stored environment                               |
+| `run [--env <env>] [--only A,B] -- <command>`                    | Run a command with the local values, or a stored environment's, in its environment        |
+| `global set`                                                     | Set a global default env var                                                              |
+| `global get [NAME]`                                              | Get a global default env var                                                              |
+| `global list` (`global ls`)                                      | List all global default env vars                                                          |
+| `global rm <NAME>`                                               | Remove a global default env var                                                           |
+| `new-key <KEY>`                                                  | Create and add API key (e.g., `ANTHROPIC_API_KEY`, `OPENROUTER_API_KEY`)                  |
+| `new-key --list`                                                 | List available keys                                                                       |
 
 ### Project lookup
 
@@ -128,28 +131,34 @@ The persistent `# env-manager local:true` setting also disables all Git updates.
 
 ### Options
 
-| Option                        | Description                                                                                   |
-| ----------------------------- | --------------------------------------------------------------------------------------------- |
-| `-p, --project <name>`        | Project name (default: `.env` header, then the project directory name)                        |
-| `--local` / `--no-local`      | Override project local mode for this invocation                                               |
-| `--target <name>`             | Generate only one declared target (`generate` and aliases)                                    |
-| `--env <name>`                | Render target values from a stored environment without selecting it (`generate` only)         |
-| `--check`                     | Compare what `generate` would write with the files on disk, writing nothing (`generate` only) |
-| `--strict`                    | Require type annotations in legacy files too (`check`)                                        |
-| `-f, --force`                 | Replace the stored TypeScript output path (`generate` only, including aliases)                |
-| `-y, --yes`                   | Accept defaults for prompts (non-interactive)                                                 |
-| `--values-format <ts\|swift>` | Values output format (`init` only)                                                            |
-| `--values-path <path>`        | Values output path (`init` only; otherwise the format default)                                |
-| `-e, --env <name>`            | Print only one environment (`print` only)                                                     |
-| `--only <names>`              | Sync only these variables, comma-separated or repeated (`sync github` only)                   |
-| `--repo <owner/name>`         | Repository to write to (`sync github` only; default: the one `gh` resolves for the directory) |
-| `--dry-run`                   | Name the secrets that would be set without setting them (`sync github` only)                  |
-| `--name <name>`               | OpenRouter key name (`new-key OPENROUTER_API_KEY` only; default: project name)                |
-| `--credit <usd>`              | OpenRouter key credit limit in USD/month (`new-key OPENROUTER_API_KEY` only; default: `10`)   |
-| `--unlimited`                 | Create OpenRouter key without a credit limit (`new-key OPENROUTER_API_KEY` only)              |
-| `--expiration <utc-iso>`      | OpenRouter key expiration (UTC ISO-8601, `new-key OPENROUTER_API_KEY` only)                   |
-| `--version`                   | Print the installed version                                                                   |
-| `-h, --help`                  | Show help message                                                                             |
+| Option                        | Description                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `-p, --project <name>`        | Project name (default: `.env` header, then the project directory name)                                                   |
+| `--local` / `--no-local`      | Override project local mode for this invocation                                                                          |
+| `--target <name>`             | Generate only one declared target (`generate` and aliases)                                                               |
+| `--env <name>`                | Render target values from a stored environment without selecting it (`generate` only)                                    |
+| `--check`                     | Compare what `generate` would write with the files on disk, writing nothing (`generate` only)                            |
+| `--strict`                    | Require type annotations in legacy files too (`check`)                                                                   |
+| `-f, --force`                 | Replace the stored TypeScript output path (`generate` only, including aliases)                                           |
+| `-y, --yes`                   | Accept defaults for prompts (non-interactive)                                                                            |
+| `--values-format <ts\|swift>` | Values output format (`init` only)                                                                                       |
+| `--values-path <path>`        | Values output path (`init` only; otherwise the format default)                                                           |
+| `-e, --env <name>`            | Print only one environment (`print`), or read a stored environment (`run`)                                               |
+| `--storage <aws\|r2>`         | Where to look for a project that has no `.env` here, such as `down -p`, `print`, `rm`, `list`, `global` (default: `aws`) |
+| `--only <names>`              | The variables to sync or pass, comma-separated or repeated; each must have a value (`sync`, `run`)                       |
+| `--optional <names>`          | Also sync these when they have a value (`sync`)                                                                          |
+| `--check`                     | Set nothing; name each selected secret the host lacks and exit 1 if any is missing (`sync`)                              |
+| `--cwd <dir>`                 | Directory that holds the wrangler config, relative to the project root (`sync cloudflare` only)                          |
+| `--worker-env <name>`         | Wrangler environment of the Worker (`sync cloudflare` only)                                                              |
+| `--prefix <text>`             | Prepend this to every variable name (`run` only)                                                                         |
+| `--repo <owner/name>`         | Repository to write to (`sync github` only; default: the one `gh` resolves for the directory)                            |
+| `--dry-run`                   | Name the secrets that would be set without setting them (`sync`)                                                         |
+| `--name <name>`               | OpenRouter key name (`new-key OPENROUTER_API_KEY` only; default: project name)                                           |
+| `--credit <usd>`              | OpenRouter key credit limit in USD/month (`new-key OPENROUTER_API_KEY` only; default: `10`)                              |
+| `--unlimited`                 | Create OpenRouter key without a credit limit (`new-key OPENROUTER_API_KEY` only)                                         |
+| `--expiration <utc-iso>`      | OpenRouter key expiration (UTC ISO-8601, `new-key OPENROUTER_API_KEY` only)                                              |
+| `--version`                   | Print the installed version                                                                                              |
+| `-h, --help`                  | Show help message                                                                                                        |
 
 ### Local mode
 
@@ -159,7 +168,7 @@ env-manager gen                 # uses the stored setting
 env-manager check
 env-manager format
 env-manager set local false     # turn off the persistent setting
-env-manager up --no-local       # explicitly allow AWS for one invocation
+env-manager up --no-local       # explicitly allow storage for one invocation
 ```
 
 Precedence: explicit `--local`/`--no-local`, then the root `.env` directive, then
@@ -226,7 +235,7 @@ It uses dotenv syntax, even when every target is Swift. Edit values there; do no
 use generated child values as input. Schema defaults apply when root values are
 missing. `generate` creates the source if it does not exist and otherwise preserves
 it. The root schema and one root values/files payload per environment are what
-`up` and `down` synchronize with AWS.
+`up` and `down` synchronize with the project's storage.
 
 ```bash
 env-manager gen                 # materialize all targets
@@ -287,7 +296,7 @@ ownership fails rather than turning the child into a new project.
 
 `env-manager info` is read-only and prints JSON for other tools: project, root,
 local mode, the current environment (`current`, and `valuesLoadedFrom` from the
-values marker), stored `environments` from AWS, `storedSchema` (`in-sync`,
+values marker), stored `environments`, `storage` (`aws` or `r2`), `storedSchema` (`in-sync`,
 `differs`, or `missing`: whether `down` would rewrite `.env`), the values source, `.env.override`
 keys, every planned output with whether it exists, targets with their variable
 names, and each variable's type, optionality, default, and targets.
@@ -429,7 +438,7 @@ came from:
 # env-manager values env: staging
 ```
 
-If the environment exists in AWS, `env set` downloads it exactly like `down`
+If the environment is stored, `env set` downloads it exactly like `down`
 and regenerates target children. If it does not exist yet, `env set` keeps the
 current values, warns that they will seed the new environment, and the next
 `env-manager up` creates it from them. In local mode `env set` only moves the
@@ -493,10 +502,77 @@ What makes that work:
 `sync github <env>` sets every variable that has a value in that environment
 as a GitHub Actions repository secret, through the `gh` CLI. `--only` narrows
 it to the names given and fails before setting anything when one is unknown,
-unset, or reserved by GitHub (`GITHUB_*`). Without `--only`, unset and reserved
-variables are skipped and listed. A `file` variable sends the stored file's
-contents. Values go to `gh` on stdin and are never printed. `--repo owner/name`
-picks the repository; the default is the one `gh` resolves for the directory.
+unset, or reserved by GitHub (`GITHUB_*`). `--optional` adds names that are
+synced when they have a value and skipped when they do not. Without either,
+unset and reserved variables are skipped and listed. A `file` variable sends
+the stored file's contents. Values go to `gh` on stdin and are never printed.
+`--repo owner/name` picks the repository; the default is the one `gh` resolves
+for the directory.
+
+### Cloudflare Workers
+
+`sync cloudflare <env>` sets a Worker's secrets the same way, through
+`wrangler secret bulk`:
+
+```bash
+env-manager sync cloudflare prod --only OWNER_TOKEN,SENTRY_DSN --optional GITHUB_TOKEN --dry-run
+env-manager sync cloudflare prod --only OWNER_TOKEN,SENTRY_DSN --optional GITHUB_TOKEN
+```
+
+A Worker has no default selection, because a stored environment also holds
+deploy credentials and build settings that must never become Worker bindings:
+name its secrets with `--only` and `--optional`. Wrangler resolves the Worker
+from the config in the project root; `--cwd apps/server` points at a config
+elsewhere, and `--worker-env production` picks a wrangler environment. When the
+stored environment holds both `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID`, wrangler runs with them; otherwise it uses its own
+login. Setting secrets deploys a new version of the Worker at once.
+
+List the required ones under `secrets.required` in the wrangler config, so
+`wrangler deploy` fails when the Worker lacks one, in CI too.
+
+### Checking for drift
+
+`--check` sets nothing. It names each selected secret the host lacks and exits
+1 when one is missing, which catches a value stored in env-manager and never
+pushed. A host never reveals a value, so only names are compared.
+
+```bash
+env-manager sync cloudflare prod --only OWNER_TOKEN,SENTRY_DSN --check
+env-manager sync github prod --only CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID --check
+```
+
+### Running a command with the values
+
+A script that needs a value reads its own environment. It never parses a
+values file or the output of `print`:
+
+```bash
+env-manager run -- bun scripts/seed.ts                 # the local values
+env-manager run --env prod -- bunx wrangler deploy     # a stored environment
+env-manager run --env prod --only ASC_KEY_ID,ASC_ISSUER_ID -- ./scripts/archive
+```
+
+Without `--env` the command gets the root values file with
+[`.env.override`](#local-overrides) on top, as a target's child file would.
+With `--env` it gets that stored environment. Schema defaults apply either
+way. `--only` passes just the named variables and refuses to run when one has
+no value.
+
+Every declared variable the command is not given arrives empty instead of
+missing. Bun loads the checkout's `.env.local` into anything it runs, so a
+variable `prod` leaves unset would otherwise reach the command with the `dev`
+value from that file. The generated readers already treat empty as unset.
+
+`--prefix` adds the values under prefixed names and leaves the rest of the
+environment alone, which holds two environments side by side:
+
+```bash
+env-manager run --env dev --prefix DEV_ -- env-manager run --env prod --prefix PROD_ -- bun scripts/ios-config.ts
+```
+
+The command never sees env-manager's own storage credentials, and its exit
+code is env-manager's.
 
 ### After upgrading env-manager
 
@@ -586,7 +662,7 @@ Shows all supported keys with descriptions.
 env-manager init
 ```
 
-Creates `.env` from AWS if the project exists, otherwise creates a new template.
+Creates `.env` from storage if the project exists there, otherwise creates a new template.
 If `.env` is already present, `env-manager init` leaves it untouched and simply
 re-syncs the configured values file with any global defaults that share a schema
 entry.
@@ -651,12 +727,12 @@ parentheses; values files are compared by parsed values and `env-manager`
 metadata lines. Formatter-only edits survive later runs, while hand edits and
 children left over from another environment are replaced. Versions are numbered per
 environment, so a child from another environment can carry a higher version
-than the current render. AWS
-stores each environment's output versions with a content hash and date. The root
+than the current render. Storage
+holds each environment's output versions with a content hash and date. The root
 values file mirrors them as `# env-manager output: <path> vN <hash>` lines, which
 lets `generate` work offline. No dates are written into files. `up` skips the
-AWS write when nothing changed. `down` rewrites the root values file only when
-its values differ from AWS or its version is behind.
+upload when nothing changed. `down` rewrites the root values file only when
+its values differ from the stored ones or its version is behind.
 
 ### 4. Generate typed env access
 
@@ -686,13 +762,13 @@ it is missing or blank, and an optional one reads as `undefined`. Commit the
 reader: it is what validates the environment wherever the code runs, including
 CI, where no values file exists.
 
-### 5. Sync with AWS
+### 5. Sync with storage
 
 ```bash
-# Upload to AWS Secrets Manager
+# Upload to the project's storage
 env-manager up
 
-# Download from AWS Secrets Manager
+# Download from it
 env-manager down
 
 # Delete the remote project secret while leaving local files unchanged
@@ -704,14 +780,42 @@ env-manager print my-project
 env-manager print my-project -e staging
 ```
 
-## AWS Configuration
+## Storage
+
+A project's schema and environments are stored in AWS Secrets Manager or in a
+Cloudflare R2 bucket. The `.env` names which:
+
+```bash
+# env-manager: my-app
+# env-manager storage: r2
+```
+
+Without the directive a project is stored in AWS, which is what every `.env`
+written before the directive means. Both storages hold the same payload: one
+shared schema and one values/files payload per environment, under
+`env-manager/<project-name>`. Global defaults live in each storage separately.
+
+`env-manager set storage r2` moves a project: it copies every stored
+environment to the new storage, records the directive in `.env` and in the
+stored schema, and leaves the old copy in place. Commit the `.env`, then delete
+the old copy with `env-manager rm <project> --storage aws` once every checkout
+has the new `.env`. It refuses to overwrite a project the new storage already
+holds.
+
+A command run where no `.env` names the project looks in AWS unless told
+otherwise: `env-manager down -p my-app --storage r2`,
+`env-manager list --storage r2`, `env-manager init --storage r2`. Passing a
+`--storage` that disagrees with the project's own `.env` is an error, except
+for commands that only name a project, such as `print`, `rm` and `env list`.
 
 When it starts, the CLI loads its own settings, each file overriding the one
 before: `.env` and `.env.local` from the env-manager package directory (a source
 checkout), then `~/.config/env-manager/.env` (`$XDG_CONFIG_HOME/env-manager/.env`
 when that is set). Empty values never clear what the shell provides. It does not
 load `.env*` files from whatever directory you run it in. A global install from
-npm has no `.env.local` of its own, so its credentials go in the config file:
+npm has no `.env.local` of its own, so its credentials go in the config file.
+
+### AWS Secrets Manager
 
 ```bash
 # ~/.config/env-manager/.env
@@ -723,10 +827,30 @@ OPENROUTER_MANAGEMENT_KEY=... # only for new-key OPENROUTER_API_KEY
 
 Without them, the AWS SDK credential chain (environment, `~/.aws`, SSO) still
 applies, but the region must come from `AWS_REGION` or `AWS_DEFAULT_REGION`.
+Existing single-environment secrets are treated as `local`.
 
-Secrets are stored in AWS Secrets Manager under `env-manager/<project-name>`.
-Project secrets contain one shared schema and one values/files payload per
-environment. Existing single-environment secrets are treated as `local`.
+### R2 storage
+
+```bash
+# ~/.config/env-manager/.env
+R2_ACCOUNT_ID=...          # the Cloudflare account id
+R2_ACCESS_KEY_ID=...
+R2_SECRET_ACCESS_KEY=...
+R2_BUCKET=env-manager
+```
+
+All four are required. Each project is one object,
+`env-manager/<project-name>.json`, read and written through R2's S3 API.
+
+Use a private bucket and an R2 API token with **Object Read & Write** on that
+bucket only, so the credential on your machine reaches nothing else in the
+account. The dashboard shows the access key pair when you create the token.
+For a token created through the Cloudflare API, the access key id is the
+token's `id` and the secret access key is the SHA-256 hash of its `value`.
+
+R2 encrypts objects at rest with keys Cloudflare manages. It has no object
+versioning, so a stored environment that `up` overwrites cannot be recovered
+from R2.
 
 ## File Structure
 

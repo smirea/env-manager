@@ -1,5 +1,5 @@
-import { createAwsAdapter } from './aws';
 import { EnvManagerError } from './errors';
+import { storage, storageLabel } from './storage';
 import { DEFAULT_ENVIRONMENT, NAME_PATTERN, removeSelection, setHeaderVersion, type OutputVersions } from './metadata';
 import {
 	appendSchemaEntry,
@@ -42,18 +42,12 @@ export interface GlobalDefaults {
 	locations: Record<string, string>;
 }
 
-let adapter: ReturnType<typeof createAwsAdapter> | undefined;
-
-function aws() {
-	return (adapter ??= createAwsAdapter());
-}
-
 function secretName(project: string): string {
 	return `${NAMESPACE}${project}`;
 }
 
 async function getSecret(name: string): Promise<SecretPayload | null> {
-	return (await aws().getSecret(name)) as SecretPayload | null;
+	return (await storage().getSecret(name)) as SecretPayload | null;
 }
 
 export function validateProjectName(project: string, command: string, options: { reserved: boolean }): void {
@@ -90,7 +84,7 @@ export async function readProject(project: string): Promise<ProjectSecret | null
 
 export async function requireProject(project: string): Promise<ProjectSecret> {
 	const secret = await readProject(project);
-	if (!secret) throw new EnvManagerError(`Project "${project}" not found in AWS Secrets Manager`);
+	if (!secret) throw new EnvManagerError(`Project "${project}" not found in ${storageLabel()}`);
 	return secret;
 }
 
@@ -105,18 +99,18 @@ export function requireEnvironment(secret: ProjectSecret, project: string, envir
 }
 
 export async function writeProject(project: string, secret: ProjectSecret): Promise<void> {
-	await aws().putSecret(secretName(project), {
+	await storage().putSecret(secretName(project), {
 		schema: canonicalSchema(secret.schema),
 		environments: secret.environments,
 	});
 }
 
 export async function deleteProject(project: string): Promise<boolean> {
-	return aws().deleteSecret(secretName(project));
+	return storage().deleteSecret(secretName(project));
 }
 
 export async function listProjects(): Promise<string[]> {
-	const names = await aws().listSecrets(NAMESPACE);
+	const names = await storage().listSecrets(NAMESPACE);
 	return names.map(name => name.slice(NAMESPACE.length)).filter(name => name !== GLOBAL_PROJECT);
 }
 
@@ -174,7 +168,7 @@ async function writeGlobalPayload(
 	locations: Record<string, string>,
 	syncDate: string,
 ): Promise<void> {
-	await aws().putSecret(secretName(GLOBAL_PROJECT), {
+	await storage().putSecret(secretName(GLOBAL_PROJECT), {
 		schema,
 		values: serializeEnvValues(values),
 		syncDate,

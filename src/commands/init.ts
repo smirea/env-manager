@@ -6,6 +6,7 @@ import { formatHeader } from '../metadata';
 import { parseEnvFile, parseEnvValues } from '../parser';
 import { loadProject, type CommandContext, type Project } from '../project';
 import { confirm } from '../prompt';
+import { DEFAULT_STORAGE, selectedStorage, storageLabel } from '../storage';
 import { GLOBAL_LABEL, readGlobals, readProject, requireEnvironment } from '../store';
 import { readSelection, readValues, writeSourceValues } from '../values';
 import { pullEnvironment } from './down';
@@ -37,6 +38,8 @@ function applySettings(content: string, settings: Settings): string {
 	let updated = content;
 	if (settings.format)
 		updated = upsertSetting(upsertSetting(updated, 'format', settings.format), 'path', settings.path!);
+	// AWS is what a missing directive means, so only another storage needs writing down.
+	if (selectedStorage() !== DEFAULT_STORAGE) updated = upsertSetting(updated, 'storage', selectedStorage());
 	return settings.local ? upsertSetting(updated, 'local', 'true') : updated;
 }
 
@@ -88,7 +91,7 @@ export async function initCommand(ctx: CommandContext, options: InitOptions = {}
 			const project = await loadProject(ctx, applySettings(secret.schema, settings));
 			const { environment } = await readSelection(project.root, project.values);
 			await pullEnvironment(project, environment, requireEnvironment(secret, ctx.project, environment));
-			console.log(`Downloaded .env from AWS for project "${ctx.project}" environment "${environment}"`);
+			console.log(`Downloaded .env from ${storageLabel()} for project "${ctx.project}" environment "${environment}"`);
 			return;
 		}
 	}

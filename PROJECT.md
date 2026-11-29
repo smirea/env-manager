@@ -21,7 +21,7 @@ utility to manage my own environment variables for all my personal projects
    ADMIN= # {optional email}
    ```
 
-2. store projects in aws secrets manager (both schema and data) in namespace `env-manager/<project>`
+2. store projects (both schema and data) under `env-manager/<project>` in aws secrets manager, or in a cloudflare r2 bucket when `.env` says `# env-manager storage: r2`. `set storage <aws|r2>` copies every stored environment to the other storage and leaves the old copy; `--storage` reaches a project that has no `.env` in the current directory
 
    single-project values output uses optional `# env-manager format: ts|swift`, `# env-manager path: <path>`, and `# env-manager generate: <reader path>`. TS defaults are `.env.local` and `src/env.ts` with `package.json`; Swift values default to `Config/LocalSecrets.xcconfig`. Legacy `values.format`, `values.path`, and `ts` metadata are still readable but cannot be duplicated with new names.
 
@@ -40,6 +40,10 @@ utility to manage my own environment variables for all my personal projects
    3.6. `env-manager new-key <provider> [env_name]` - creates API key via provider, adds to configured values, syncs to AWS. auto-adds schema entry if missing.
 
    3.8. `env-manager sync github <env> [--only A,B] [--repo owner/name] [--dry-run]` - reads a stored environment from AWS and sets each variable that has a value as a GitHub Actions repository secret through `gh secret set`, with the value on stdin. `file` variables send the stored file contents. Without `--only`, unset variables and names GitHub reserves (`GITHUB_*`) are skipped and listed; with it, an unknown, unset, or reserved name fails before anything is set. Never prints a value.
+
+   3.9. `env-manager sync cloudflare <env> --only A,B [--optional C] [--cwd <dir>] [--worker-env <name>] [--dry-run] [--check]` - sets a Worker's secrets from a stored environment through `wrangler secret bulk`, with the value on stdin. A Worker has no default selection. `--only` names must have a value; `--optional` names are skipped when unset. When the environment holds `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, wrangler runs with them. `--check` on either sync sets nothing and exits 1 naming the selected secrets the host lacks.
+
+   3.10. `env-manager run [--env <env>] [--only A,B] [--prefix P] -- <command>` - runs a command with the values in its environment: the local values with `.env.override` on top, or a stored environment with `--env`. Declared variables the command is not given arrive empty, so another environment's value from the checkout's `.env.local` never reaches it. The command never gets env-manager's own storage credentials. Project scripts read their environment; nothing outside env-manager parses a values file or `print` output.
 
    3.7. `env-manager set <field> <value>` - sets `.env` config fields like `values.format` and `values.path`
 

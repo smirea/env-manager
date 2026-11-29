@@ -3,7 +3,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { secrets } from '../test-setup';
-import { syncGithubCommand } from './sync';
+import { syncCloudflareCommand, syncGithubCommand } from './sync';
 
 const SCHEMA = [
 	'# env-manager: demo',
@@ -13,6 +13,8 @@ const SCHEMA = [
 	'SENTRY_DSN= # {optional string}',
 	'GITHUB_TOKEN= # {optional string}',
 	'SIGNING_KEY= # {optional file}',
+	'CLOUDFLARE_API_TOKEN= # {optional string}',
+	'CLOUDFLARE_ACCOUNT_ID= # {optional string}',
 	'',
 ].join('\n');
 
@@ -105,5 +107,101 @@ describe('sync github', () => {
 	test('--dry-run sets nothing', async () => {
 		await syncGithubCommand(ctx, 'prod', { dryRun: true });
 		expect(await calls()).toEqual([]);
+	});
+});
+
+// Records each wrangler call as its arguments, the Cloudflare token it was handed, and its stdin.
+const FAKE_BUNX = `#!/bin/sh
+printf '%s\\t%s\\t' "$*" "$CLOUDFLARE_API_TOKEN" >> "$GH_LOG"
+if [ "$2 $3" = "secret list" ]; then
+  printf '\\n' >> "$GH_LOG"
+  echo 'wrangler banner'
+  echo '[{"name":"API_TOKEN","type":"secret_text"}]'
+  exit 0
+fi
+cat >> "$GH_LOG"
+printf '\\n' >> "$GH_LOG"
+`;
+
+describe('sync cloudflare', () => {
+	const ctx = { project: 'demo', cwd: '/' };
+	const original = { path: process.env.PATH, log: process.env.GH_LOG, exitCode: process.exitCode };
+	let dir: string;
+	let log: ReturnType<typeof spyOn>;
+	let error: ReturnType<typeof spyOn>;
+
+	const calls = async () =>
+		(await readFile(path.join(dir, 'wrangler.log'), 'utf8').catch(() => ''))
+			.split('\n')
+			.filter(Boolean)
+			.map(line => line.split('\t'));
+
+	beforeEach(async () => {
+		dir = await mkdtemp(path.join(os.tmpdir(), 'env-manager-sync-'));
+		await writeFile(path.join(dir, 'bunx'), FAKE_BUNX);
+		await chmod(path.join(dir, 'bunx'), 0o755);
+		process.env.PATH = `${dir}:${original.path}`;
+		process.env.GH_LOG = path.join(dir, 'wrangler.log');
+		log = spyOn(console, 'log').mockImplementation(() => {});
+		error = spyOn(console, 'error').mockImplementation(() => {});
+		secrets.set('env-manager/demo', {
+			schema: SCHEMA,
+			environments: {
+				prod: {
+					values:
+						"API_URL='https://demo.example'\nAPI_TOKEN='tok_live'\nCLOUDFLARE_API_TOKEN='cf_deploy'\nCLOUDFLARE_ACCOUNT_ID='acct'\n",
+					syncDate: '2026-01-01T00:00:00.000Z',
+				},
+			},
+		});
+	});
+
+	afterEach(async () => {
+		log.mockRestore();
+		error.mockRestore();
+		process.env.PATH = original.path;
+		if (original.log === undefined) delete process.env.GH_LOG;
+		else process.env.GH_LOG = original.log;
+		process.exitCode = original.exitCode;
+		secrets.delete('env-manager/demo');
+		await rm(dir, { recursive: true, force: true });
+	});
+
+	test("sync cloudflare hands wrangler exactly the selected secrets on stdin, with the environment's own deploy credentials, and skips an --optional variable that is unset", async () => {
+		await syncCloudflareCommand(ctx, 'prod', {
+			only: ['API_TOKEN'],
+			optional: ['SENTRY_DSN,API_URL'],
+			workerEnv: 'production',
+		});
+		expect(await calls()).toEqual([
+			[
+				'wrangler secret bulk --env production',
+				'cf_deploy',
+				JSON.stringify({ API_TOKEN: 'tok_live', API_URL: 'https://demo.example' }),
+			],
+		]);
+	});
+
+	test('a Worker has no default selection: without --only or --optional nothing is pushed', async () => {
+		await expect(syncCloudflareCommand(ctx, 'prod')).rejects.toThrow('--only');
+		expect(await calls()).toEqual([]);
+	});
+
+	test('--only pushes nothing when a named variable has no value', async () => {
+		await expect(syncCloudflareCommand(ctx, 'prod', { only: ['API_TOKEN', 'SENTRY_DSN'] })).rejects.toThrow(
+			'SENTRY_DSN',
+		);
+		expect(await calls()).toEqual([]);
+	});
+
+	test('--check sets nothing and fails when the Worker lacks a selected secret', async () => {
+		await syncCloudflareCommand(ctx, 'prod', { only: ['API_TOKEN'], check: true });
+		expect(process.exitCode ?? 0).toBe(0);
+		await syncCloudflareCommand(ctx, 'prod', { only: ['API_TOKEN', 'API_URL'], check: true });
+		expect(process.exitCode).toBe(1);
+		expect((await calls()).map(call => call[0])).toEqual([
+			'wrangler secret list --format json',
+			'wrangler secret list --format json',
+		]);
 	});
 });

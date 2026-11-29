@@ -18,6 +18,7 @@ import {
 	type ParsedEnvFile,
 } from './parser';
 import { READERS } from './readers';
+import { isStorageKind, STORAGE_KINDS, type StorageKind } from './storage';
 import { validateValue } from './validator';
 
 export type Target = {
@@ -29,6 +30,7 @@ export type Target = {
 };
 export type RootConfig = ParsedEnvFile & {
 	local?: boolean;
+	storage?: StorageKind;
 	format?: OutputFormat;
 	path?: string;
 	generate?: string;
@@ -40,6 +42,7 @@ export type RootConfig = ParsedEnvFile & {
 
 const SETTINGS = {
 	local: 'local',
+	storage: 'storage',
 	format: 'format',
 	path: 'path',
 	generate: 'generate',
@@ -145,6 +148,8 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 			if (settings.has(key)) configError(file, line, `Duplicate or conflicting "${key}" setting.`);
 			if (key === 'local' && value !== 'true' && value !== 'false')
 				configError(file, line, 'local must be true or false.');
+			if (key === 'storage' && !isStorageKind(value))
+				configError(file, line, `storage must be ${STORAGE_KINDS.join(' or ')}.`);
 			if (key === 'format' && !isOutputFormat(value))
 				configError(file, line, `format must be ${OUTPUT_FORMATS.join(' or ')}.`);
 			if (key === 'path' || key === 'generate') relativeOutput(value, file, line);
@@ -223,6 +228,7 @@ export function parseRootConfig(content: string, file = '.env', strict = false):
 	return {
 		...parsed,
 		local: settings.has('local') ? setting('local') === 'true' : undefined,
+		storage: setting('storage') as StorageKind | undefined,
 		format: format as OutputFormat | undefined,
 		path: setting('path'),
 		generate: setting('generate'),

@@ -166,6 +166,12 @@ async function readOverrides(project: Project): Promise<EnvValues> {
 	return overrides;
 }
 
+// What a target child would hold: the root values with this checkout's overrides on top.
+export async function readLocalValues(project: Project): Promise<EnvValues> {
+	const values = await readValues(project.root, project.values);
+	return project.config.targets.length ? { ...values, ...(await readOverrides(project)) } : values;
+}
+
 // Values files are not formatted, so they compare by parsed values and metadata lines, where
 // whitespace or a comma inside a value is a real change. Versions cannot decide a match: they are
 // numbered per environment, so a prod child can carry a higher version than the dev render.

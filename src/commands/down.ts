@@ -8,6 +8,7 @@ import { materialize } from '../outputs';
 import { envValuesEqual, parseEnvValues } from '../parser';
 import { loadProject, parseProjectConfig, type CommandContext, type Project } from '../project';
 import { environmentNames, requireEnvironment, requireProject, type EnvironmentPayload } from '../store';
+import { storageLabel } from '../storage';
 import { assertValid } from '../validator';
 import { holdsSelection, readSelection, renderSourceValues, writeSelection } from '../values';
 
@@ -60,5 +61,5 @@ export async function downCommand(ctx: CommandContext, options: { environment?: 
 		);
 	}
 	await pullEnvironment(project, environment, requireEnvironment(secret, ctx.project, environment));
-	console.log(`Downloaded ${ctx.project}/${environment} from AWS Secrets Manager`);
+	console.log(`Downloaded ${ctx.project}/${environment} from ${storageLabel()}`);
 }

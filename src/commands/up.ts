@@ -5,6 +5,7 @@ import { ensureHeader } from '../metadata';
 import { materialize, sameOutputs } from '../outputs';
 import { envValuesEqual, parseEnvValues, serializeEnvValues } from '../parser';
 import { loadProject, type CommandContext } from '../project';
+import { storageLabel } from '../storage';
 import { canonicalSchema, readProject, writeProject } from '../store';
 import { assertValid } from '../validator';
 import { readSelection, readValues } from '../values';
@@ -61,7 +62,7 @@ export async function upCommand(ctx: CommandContext): Promise<void> {
 
 	console.log(
 		changed
-			? `Uploaded ${project.name}/${environment} to AWS Secrets Manager`
+			? `Uploaded ${project.name}/${environment} to ${storageLabel()}`
 			: `${project.name}/${environment} is already up to date`,
 	);
 }
