@@ -1,5 +1,12 @@
 # @stefan.inc/env-manager
 
+## 1.4.1
+
+### Patch Changes
+
+- 1be7f93: `env-manager run` and `env-manager values` now cover every variable `.env` declares, including ones without a type annotation, and any extra name the values file holds, so they give a command what loading `.env` and the values file would. `sync --check` reports the names it found.
+- fe81f8e: `env-manager run` forwards SIGINT, SIGTERM and SIGHUP to the command it started, so stopping env-manager stops a long-running command such as a dev server instead of orphaning it.
+
 ## 1.4.0
 
 ### Minor Changes
