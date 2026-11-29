@@ -1,5 +1,11 @@
 # @stefan.inc/env-manager
 
+## 1.6.0
+
+### Minor Changes
+
+- 98b9213: `# env-manager generate: none` (and `generate=none` on a target) writes the values without a reader, for a project whose values only `run`, `values` and `sync` read.
+
 ## 1.5.0
 
 ### Minor Changes
