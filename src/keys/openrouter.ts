@@ -1,4 +1,5 @@
 import { EnvManagerError } from '../errors';
+import { userConfigFile } from '../env-loader';
 import { ask } from '../prompt';
 import type { KeyDefinition, KeyOptions } from './index';
 
@@ -112,7 +113,7 @@ export const openRouterKey: KeyDefinition = {
 		// Imported lazily: env.ts reads process.env once, and cli.ts loads env-manager's own .env after static imports run.
 		const { default: env } = await import('../env');
 		if (!env.OPENROUTER_MANAGEMENT_KEY)
-			throw new EnvManagerError("OPENROUTER_MANAGEMENT_KEY is not set in env-manager's own .env.local.");
+			throw new EnvManagerError(`OPENROUTER_MANAGEMENT_KEY is not set. Add it to ${userConfigFile()}.`);
 		const response = await fetch(OPENROUTER_CREATE_KEY_URL, {
 			method: 'POST',
 			headers: {

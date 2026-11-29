@@ -1,3 +1,4 @@
+import { join } from 'node:path';
 import { relativeOutput, upsertSetting } from '../config';
 import { configError } from '../errors';
 import { writeManagedFile } from '../files';
@@ -27,9 +28,15 @@ export async function generateCommand(
 				1,
 				`.env has ts path "${config.generate}" but "${outputPath}" was given. Pass --force to overwrite.`,
 			);
-		if (!config.schema.length) configError(envPath, 1, 'No schema found in .env. Add schema comments like: # {string}');
 		const { format } = project.values;
-		const reader = outputPath ?? config.generate ?? (config.modern ? null : READERS[format].defaultPath);
+		const fallback = config.modern ? null : READERS[format].defaultPath;
+		// A legacy project adopts the default reader the first time generate runs. Until then it
+		// generates nothing, so a check that counted the reader as missing would never pass for
+		// projects that only keep values.
+		const adopt = !options.check || (fallback !== null && (await Bun.file(join(project.root, fallback)).exists()));
+		const reader = outputPath ?? config.generate ?? (adopt ? fallback : null);
+		if (!config.schema.length && (reader || !options.check))
+			configError(envPath, 1, 'No schema found in .env. Add schema comments like: # {string}');
 		if (reader) content = upsertSetting(content, config.modern || format !== 'ts' ? 'generate' : 'ts', reader);
 	} else if (outputPath) {
 		if (!options.target) configError(envPath, 1, 'Use --target <name> with a positional reader path in a monorepo.');
@@ -61,7 +68,9 @@ const SHOWN_CHANGES = 8;
 function reportCheck(checks: OutputCheck[], envChanged: boolean): void {
 	const outdated = checks.filter(c => c.status !== 'current');
 	if (!outdated.length && !envChanged) {
-		console.log(`All ${checks.length} generated files are up to date.`);
+		console.log(
+			checks.length ? `All ${checks.length} generated files are up to date.` : 'This project generates no files.',
+		);
 		return;
 	}
 	const lines = [
