@@ -146,7 +146,7 @@ function sync(
 		const existing = host.existing();
 		const missing = selected.filter(name => !existing.has(name));
 		if (!missing.length) {
-			console.log(`All ${plural(selected.length, 'secret')} from ${origin} are set on ${host.where}.`);
+			console.log(`Every selected secret from ${origin} is set on ${host.where}: ${selected.join(', ')}`);
 			return;
 		}
 		console.error(`Missing on ${host.where}, set in ${origin}: ${missing.join(', ')}`);
