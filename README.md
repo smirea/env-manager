@@ -12,6 +12,7 @@ bun add -g @stefan.inc/env-manager
 ```
 
 It is a tool for your machine, not a project dependency: see [CI and deploys](#ci-and-deploys).
+Put its AWS credentials in `~/.config/env-manager/.env`: see [AWS Configuration](#aws-configuration).
 
 For local development, `bun install && bun link` in this repo.
 
@@ -506,7 +507,9 @@ disk without writing. It lists each stale or missing file, with the reader
 lines that would change, or for a values file only the names of the variables
 that differ, and exits 1. It exits 0 when everything matches. A reader that a
 formatter rewrote still counts as current. The root values file is not
-compared: `generate` only refreshes its per-checkout output record.
+compared: `generate` only refreshes its per-checkout output record. A legacy
+project with no reader path recorded counts its default `src/env.ts` only once
+that file exists, so a project that only keeps values passes.
 
 ```bash
 env-manager gen --check || env-manager gen --local
@@ -565,7 +568,7 @@ env-manager new-key OPENROUTER_API_KEY --unlimited
 
 New keys are automatically saved to both your current project and global defaults for future reuse.
 
-`OPENROUTER_API_KEY` creation requires `OPENROUTER_MANAGEMENT_KEY` to be present in env-manager's `.env.local`.
+`OPENROUTER_API_KEY` creation requires `OPENROUTER_MANAGEMENT_KEY` in `~/.config/env-manager/.env`.
 
 ### Available keys
 
@@ -703,17 +706,23 @@ env-manager print my-project -e staging
 
 ## AWS Configuration
 
-The CLI uses the AWS SDK credential chain and loads `.env.local` (and `.env`) from
-the env-manager package directory when it starts. It does not load `.env*` files
-from whatever directory you run it in.
-
-Set credentials in env-manager's `.env.local`:
+When it starts, the CLI loads its own settings, each file overriding the one
+before: `.env` and `.env.local` from the env-manager package directory (a source
+checkout), then `~/.config/env-manager/.env` (`$XDG_CONFIG_HOME/env-manager/.env`
+when that is set). Empty values never clear what the shell provides. It does not
+load `.env*` files from whatever directory you run it in. A global install from
+npm has no `.env.local` of its own, so its credentials go in the config file:
 
 ```bash
+# ~/.config/env-manager/.env
 AWS_ACCESS_KEY_ID=...
 AWS_SECRET_ACCESS_KEY=...
 AWS_REGION=us-east-1
+OPENROUTER_MANAGEMENT_KEY=... # only for new-key OPENROUTER_API_KEY
 ```
+
+Without them, the AWS SDK credential chain (environment, `~/.aws`, SSO) still
+applies, but the region must come from `AWS_REGION` or `AWS_DEFAULT_REGION`.
 
 Secrets are stored in AWS Secrets Manager under `env-manager/<project-name>`.
 Project secrets contain one shared schema and one values/files payload per

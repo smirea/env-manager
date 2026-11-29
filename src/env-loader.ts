@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnvValues } from './parser';
@@ -17,11 +18,16 @@ export function resolveOwnPackageRoot(moduleUrl: string): string {
 	return current;
 }
 
+export function userConfigFile(): string {
+	return join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'env-manager', '.env');
+}
+
 // env-manager's own .env is a schema with empty placeholders; loading those would
 // clobber credentials the shell already provides, so only non-empty values apply.
-export function loadOwnEnv(packageRoot: string): void {
-	for (const file of ['.env', '.env.local']) {
-		const path = join(packageRoot, file);
+// A global install from npm has no .env.local beside its source, so credentials for it
+// live in the user's config file, which is read last.
+export function loadOwnEnv(packageRoot: string, configFile = userConfigFile()): void {
+	for (const path of [join(packageRoot, '.env'), join(packageRoot, '.env.local'), configFile]) {
 		if (!existsSync(path)) continue;
 		for (const [key, value] of Object.entries(parseEnvValues(readFileSync(path, 'utf8')))) {
 			if (value !== '') process.env[key] = value;

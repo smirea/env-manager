@@ -7,12 +7,15 @@ import {
 	SecretsManagerClient,
 } from '@aws-sdk/client-secrets-manager';
 import { GetCallerIdentityCommand, STSClient } from '@aws-sdk/client-sts';
+import { userConfigFile } from './env-loader';
 import { EnvManagerError } from './errors';
 
 function getAwsRegion(): string {
 	const region = process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION;
 	if (!region) {
-		throw new EnvManagerError('AWS region not configured. Set AWS_REGION or AWS_DEFAULT_REGION.');
+		throw new EnvManagerError(
+			`AWS region not configured. Set AWS_REGION in ${userConfigFile()} or in the environment.`,
+		);
 	}
 	return region;
 }
@@ -140,6 +143,8 @@ export async function checkAwsCredentials(): Promise<void> {
 	try {
 		await sts.send(new GetCallerIdentityCommand({}));
 	} catch (error) {
-		throw new EnvManagerError(`AWS credentials not configured. ${formatAwsError(error)}`);
+		throw new EnvManagerError(
+			`AWS credentials not configured. Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in ${userConfigFile()}, or use another AWS SDK credential source. ${formatAwsError(error)}`,
+		);
 	}
 }

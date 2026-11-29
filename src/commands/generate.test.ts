@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -589,6 +589,30 @@ export default env;
 
 			await generateCommand(ctx);
 			expect(Object.values(await check()).every(([status]) => status === 'current')).toBe(true);
+		});
+	});
+
+	test('a check on a legacy project that never generated a reader passes without adopting one, and checks the default reader once it exists', async () => {
+		await withTempDir(async dir => {
+			const ctx = { project: 'test-project', cwd: dir };
+			await writeFile(path.join(dir, '.env'), ENV_CONTENT);
+			const failures: unknown[] = [];
+			const error = spyOn(console, 'error').mockImplementation((...args: unknown[]) => failures.push(args));
+			try {
+				await generateCommand(ctx, undefined, { check: true });
+				expect(failures).toEqual([]);
+				expect(process.exitCode ?? 0).toBe(0);
+				expect(await readFile(path.join(dir, '.env'), 'utf8')).toBe(ENV_CONTENT);
+
+				await mkdir(path.join(dir, 'src'));
+				await writeFile(path.join(dir, 'src/env.ts'), '// hand-written\n');
+				await generateCommand(ctx, undefined, { check: true });
+				expect(process.exitCode).toBe(1);
+				expect(String(failures.flat())).toContain('src/env.ts');
+			} finally {
+				error.mockRestore();
+				process.exitCode = 0;
+			}
 		});
 	});
 });
