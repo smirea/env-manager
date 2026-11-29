@@ -70,6 +70,8 @@ export async function runCommand(ctx: CommandContext, command: string[], options
 	} catch {
 		throw new EnvManagerError(`Command not found: ${command[0]}`);
 	}
+	// A supervisor that stops env-manager means to stop the command, which would otherwise be orphaned.
+	for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(signal, () => child.kill(signal));
 	process.exitCode = await child.exited;
 }
 
