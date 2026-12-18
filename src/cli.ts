@@ -245,7 +245,7 @@ function requireArg(value: string | undefined, usage: string): string {
 const generate: Command = {
 	command: 'generate [path]',
 	aliases: ['gen'],
-	describe: 'Generate a Zod-validated env.ts from the .env schema in ts values mode',
+	describe: 'Generate local values and run the generated TypeScript and Swift checks',
 	builder: y =>
 		y
 			.positional('path', { type: 'string', description: 'Output path for generated file (default: src/env.ts)' })

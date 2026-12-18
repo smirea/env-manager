@@ -31,13 +31,14 @@ Most projects only need one schema file. No targets or section headers are neede
 # env-manager: my-app
 # env-manager local:true
 
-API_URL= # {url}
-API_KEY= # {string}
+API_URL=https://example.com # {url}
+API_KEY= # {optional string}
 PORT=3000 # {int:min(1),max(65535)}
 ```
 
 ```bash
 env-manager init --local
+bun add zod
 # Add your schema entries, then:
 env-manager gen
 ```
@@ -46,9 +47,16 @@ With `package.json`, values default to `.env.local` and the TypeScript reader to
 `src/env.ts`. Fill in `.env.local` and load it in your app as usual. Generation
 creates missing values files with defaults and empty placeholders; existing
 single-project values files remain the source and are preserved. Readers contain
-validation code, never secret values or embedded defaults. Missing required
-values fail validation when syncing or using the reader, so you can generate
-while setting up a project.
+validation code, never secret values or embedded defaults.
+
+After writing, `generate` runs each selected reader with that target's local
+values, including defaults and overrides. It checks unchanged readers too.
+Install Zod 4 in each TypeScript workspace first. Bun runs with automatic
+installs and dotenv loading disabled. Swift checks run with `/bin/sh`.
+If a reader fails, the command exits with an error and leaves the files in
+place. Fill in missing required values in the root values file or fix the
+dependency, then rerun `generate`. The read-only `--check` and values-only
+`--env` modes do not execute readers.
 
 For Swift, set one format directive; the values destination defaults to
 `Config/LocalSecrets.xcconfig`:
@@ -75,7 +83,7 @@ env-manager generate
 | `up`                                                             | Upload `.env` schema and configured values for the current environment to storage         |
 | `down [--env <name>]`                                            | Download `.env` and configured values for the current (or given) environment from storage |
 | `rm [project]`                                                   | Delete the stored project without touching local files                                    |
-| `generate [path]` (`gen`)                                        | Generate local values files and TypeScript readers; all targets by default                |
+| `generate [path]` (`gen`)                                        | Generate local values and run the generated readers for all selected targets              |
 | `generate --check`                                               | Write nothing; list each stale or missing generated file and exit 1 if any is             |
 | `ts [path]`                                                      | Deprecated alias for `generate`; still accepts the same options                           |
 | `list` (`ls`)                                                    | List all stored projects and global keys                                                  |

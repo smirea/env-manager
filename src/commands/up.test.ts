@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { puts, secrets, withTempDir } from '../test-setup';
 import { downCommand } from './down';
@@ -54,6 +54,7 @@ describe('up', () => {
 		await withTempDir(async dir => {
 			const ctx = { project: 'refuse', cwd: dir };
 			await writeFile(path.join(dir, 'package.json'), '{}\n');
+			await symlink(path.resolve(import.meta.dir, '../../node_modules'), path.join(dir, 'node_modules'));
 			await writeFile(
 				path.join(dir, '.env'),
 				'# env-manager: refuse\n# env-manager target: server format=ts path=.env.local\n# env-manager targets: server\nAPP_ENV=development # {string}\n',

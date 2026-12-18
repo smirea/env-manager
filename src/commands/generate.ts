@@ -1,12 +1,19 @@
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { relativeOutput, upsertSetting } from '../config';
-import { configError } from '../errors';
+import { configError, EnvManagerError } from '../errors';
 import { writeManagedFile } from '../files';
 import { validateEnvironmentName } from '../metadata';
-import { assertTarget, checkOutputs, materialize, renderEnvironment, type OutputCheck } from '../outputs';
-import { parseEnvValues } from '../parser';
+import {
+	assertTarget,
+	checkOutputs,
+	materialize,
+	readLocalValues,
+	renderEnvironment,
+	type OutputCheck,
+} from '../outputs';
+import { parseEnvValues, selectValues } from '../parser';
 import { READERS } from '../readers';
-import { loadProject, type CommandContext } from '../project';
+import { loadProject, type CommandContext, type Project } from '../project';
 import { requireEnvironment, requireProject } from '../store';
 import { readSelection } from '../values';
 
@@ -62,6 +69,32 @@ export async function generateCommand(
 	}
 	await materialize(project, { target: options.target });
 	await writeManagedFile(envPath, content);
+	await verifyReaders(project, options.target);
+}
+
+async function verifyReaders(project: Project, target?: string): Promise<void> {
+	const readers = project.outputs.filter(output => output.kind === 'reader' && (!target || output.target === target));
+	if (!readers.length) return;
+	const values = await readLocalValues(project);
+	for (const reader of readers) {
+		const env = selectValues(reader.schema, values);
+		// A developer's shell, dotenv files and Bun's automatic installs can all hide a broken setup.
+		const command =
+			reader.format === 'ts'
+				? [process.execPath, '--no-env-file', '--no-install', reader.path]
+				: ['/bin/sh', reader.path];
+		const result = Bun.spawnSync(command, { cwd: reader.directory, env, stdout: 'ignore', stderr: 'pipe' });
+		if (result.success) continue;
+
+		// Runtime errors can include secret values. Only report names from the schema.
+		const missing = reader.schema.filter(entry => !entry.optional && !env[entry.name]).map(entry => entry.name);
+		const reason = /Cannot find (package|module) ['"]zod['"]/.test(result.stderr.toString())
+			? `Install zod in ${relative(project.root, reader.directory) || 'the project root'}.`
+			: missing.length
+				? `Missing required settings: ${missing.join(', ')}.`
+				: `Check the reader and its inputs (exit ${result.exitCode}).`;
+		throw new EnvManagerError(`Generated reader ${relative(project.root, reader.path)} failed. ${reason}`);
+	}
 }
 
 const SHOWN_CHANGES = 8;

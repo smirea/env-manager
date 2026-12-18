@@ -10,6 +10,7 @@ import { generateCommand, generateFromEnvironment } from './generate';
 function withTempDir(fn: (dir: string) => Promise<void>): Promise<void> {
 	return withEmptyDir(async dir => {
 		await writeFile(path.join(dir, 'package.json'), '{}\n');
+		await symlink(path.resolve(import.meta.dir, '../../node_modules'), path.join(dir, 'node_modules'));
 		await fn(dir);
 	});
 }
@@ -24,13 +25,13 @@ describe('generate', () => {
 				[
 					'# env-manager: test-project',
 					'',
-					'CALLBACK= # {url}',
+					'CALLBACK=https://example.com # {url}',
 					'ADMIN= # {optional email}',
 					'DEBUG= # {optional bool}',
 					'PORT=3000 # {int:min(1),max(65535)}',
-					'RATE= # {float}',
-					'TOKEN= # {string:format(/^sk-/i)}',
-					'CERT= # {file}',
+					'RATE=1.5 # {float}',
+					'TOKEN=sk-test # {string:format(/^sk-/i)}',
+					'CERT=cert.pem # {file}',
 					'',
 				].join('\n'),
 			);
@@ -60,8 +61,7 @@ export default env;
 				path.join(dir, '.env'),
 				'# env-manager: test-project\n\nCALLBACK= # {optional url}\nDEBUG= # {optional bool}\nNAME= # {string}\nPORT= # {int}\n',
 			);
-			await generateCommand({ project: 'test-project', cwd: dir }, 'env.ts');
-			await symlink(path.resolve(import.meta.dir, '../../node_modules'), path.join(dir, 'node_modules'));
+			await expect(generateCommand({ project: 'test-project', cwd: dir }, 'env.ts')).rejects.toThrow('NAME, PORT');
 			const names = ['CALLBACK', 'DEBUG', 'NAME', 'PORT'];
 			const previous = Object.fromEntries(names.map(name => [name, process.env[name]]));
 			const read = (env: Record<string, string>, run: string) => {
@@ -113,7 +113,7 @@ export default env;
 					'',
 					'# env-manager targets: ios',
 					'API_URL=http://127.0.0.1:3000 # {url}',
-					'OWNER_TOKEN= # {string:format(/^tok_/)}',
+					'OWNER_TOKEN=tok_test # {string:format(/^tok_/)}',
 					'PORT=3000 # {int:min(1),max(65535)}',
 					'SENTRY_ENVIRONMENT= # {optional string:format(/^(production|development)$/)}',
 					'BUILD_TAG= # {optional string:format(/^\\d+$/)}',
