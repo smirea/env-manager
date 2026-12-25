@@ -1,5 +1,11 @@
 # @stefan.inc/env-manager
 
+## 1.7.1
+
+### Patch Changes
+
+- 97a599d: Internal cleanup: `run --only` and `sync` share one name-list parser. No behaviour change.
+
 ## 1.7.0
 
 ### Minor Changes
