@@ -5,6 +5,7 @@ import { readLocalValues } from '../outputs';
 import { parseEnvValues, type EnvValues } from '../parser';
 import { loadProject, type CommandContext } from '../project';
 import { requireEnvironment, requireProject } from '../store';
+import { splitNames } from './sync';
 
 export interface RunOptions {
 	environment?: string;
@@ -25,10 +26,7 @@ export function commandEnvironment(
 ): Record<string, string> {
 	const names = [...new Set([...Object.keys(defaults), ...Object.keys(values)])];
 	const effective = (name: string) => values[name] || defaults[name] || '';
-	const only = options.only
-		?.flatMap(part => part.split(','))
-		.map(name => name.trim())
-		.filter(Boolean);
+	const only = splitNames(options.only);
 	const problems: string[] = [];
 	for (const name of only ?? []) {
 		if (!names.includes(name)) problems.push(`${name} is not declared in .env`);

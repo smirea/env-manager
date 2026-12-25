@@ -31,6 +31,12 @@ echo "unexpected gh $*" >&2
 exit 1
 `;
 
+const readCalls = async (file: string) =>
+	(await readFile(file, 'utf8').catch(() => ''))
+		.split('\n')
+		.filter(Boolean)
+		.map(line => line.split('\t'));
+
 describe('sync github', () => {
 	const ctx = { project: 'demo', cwd: '/' };
 	const original = { path: process.env.PATH, log: process.env.GH_LOG };
@@ -38,11 +44,7 @@ describe('sync github', () => {
 	let printed: string[];
 	let log: ReturnType<typeof spyOn>;
 
-	const calls = async () =>
-		(await readFile(path.join(dir, 'gh.log'), 'utf8').catch(() => ''))
-			.split('\n')
-			.filter(Boolean)
-			.map(line => line.split('\t'));
+	const calls = () => readCalls(path.join(dir, 'gh.log'));
 
 	beforeEach(async () => {
 		dir = await mkdtemp(path.join(os.tmpdir(), 'env-manager-sync-'));
@@ -130,11 +132,7 @@ describe('sync cloudflare', () => {
 	let log: ReturnType<typeof spyOn>;
 	let error: ReturnType<typeof spyOn>;
 
-	const calls = async () =>
-		(await readFile(path.join(dir, 'wrangler.log'), 'utf8').catch(() => ''))
-			.split('\n')
-			.filter(Boolean)
-			.map(line => line.split('\t'));
+	const calls = () => readCalls(path.join(dir, 'wrangler.log'));
 
 	beforeEach(async () => {
 		dir = await mkdtemp(path.join(os.tmpdir(), 'env-manager-sync-'));

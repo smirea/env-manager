@@ -194,8 +194,7 @@ function toGroup(group: Group): CommandModule<any, any> {
 			y
 				.command(group.commands.map(spec => toModule(spec, `${group.command} `)))
 				.demandCommand(1, `Please specify a ${group.command} command`)
-				.strict()
-				.help(),
+				.strict(),
 		handler: () => {},
 	};
 }
@@ -656,7 +655,6 @@ async function run() {
 		})
 		.version(packageJson.version)
 		.epilog(HELP_FOOTER)
-		.help()
 		.alias('h', 'help')
 		.parse();
 }

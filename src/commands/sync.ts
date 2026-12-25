@@ -62,7 +62,7 @@ function gh(args: string[], stdin?: string): string {
 	});
 }
 
-function names(list: string[] | undefined): string[] | undefined {
+export function splitNames(list: string[] | undefined): string[] | undefined {
 	return list
 		?.flatMap(part => part.split(','))
 		.map(name => name.trim())
@@ -108,8 +108,8 @@ function sync(
 ): void {
 	const { declared, stored } = source;
 	const flagged = options.only !== undefined || options.optional !== undefined;
-	const only = flagged ? names(options.only) : source.selection?.only;
-	const optional = flagged ? names(options.optional) : source.selection?.optional;
+	const only = flagged ? splitNames(options.only) : source.selection?.only;
+	const optional = flagged ? splitNames(options.optional) : source.selection?.optional;
 	const origin = `${ctx.project}/${environment}`;
 
 	const problems: string[] = [];

@@ -2,15 +2,6 @@ import { describe, expect, test } from 'bun:test';
 import { FORMATS } from './formats';
 import { parseEnvValues, type EnvVarSchema } from './parser';
 
-const schema: EnvVarSchema[] = ['GIPHY_API_KEY', 'GEMINI_API_KEY'].map((name, index) => ({
-	name,
-	type: 'string',
-	optional: false,
-	validators: [],
-	defaultValue: null,
-	lineNumber: index + 1,
-}));
-
 const entry = (name: string, type: 'string' | 'int' | 'float' | 'bool', lineNumber: number) => ({
 	name,
 	type,
@@ -19,6 +10,8 @@ const entry = (name: string, type: 'string' | 'int' | 'float' | 'bool', lineNumb
 	defaultValue: null,
 	lineNumber,
 });
+
+const schema: EnvVarSchema[] = [entry('GIPHY_API_KEY', 'string', 1), entry('GEMINI_API_KEY', 'string', 2)];
 
 describe('ts values', () => {
 	test('ts values carry their schema comment, leave numbers unquoted, keep extra keys, and parse back', () => {
